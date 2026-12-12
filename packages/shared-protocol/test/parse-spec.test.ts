@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseSpec } from "../src/parse-spec";
+import { parseSpec } from "../src/openapi/parse-spec";
 
 const spec = `
 openapi: 3.0.4

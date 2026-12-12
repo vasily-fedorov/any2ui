@@ -4,10 +4,15 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "bun test",
-    "typecheck": "bun run --filter '*' typecheck",
+    "check:guards": "bun run scripts/check-src-guards.ts",
+    "typecheck": "bun run check:guards && tsc --noEmit -p scripts/tsconfig.json && bun run --filter '*' typecheck",
     "build": "bun run --filter '*' build",
     "dev:server": "bun run --cwd packages/a2ui-server dev",
     "dev:client": "bun run --cwd packages/web-client dev",
     "dev:orders": "bun run --cwd packages/mock-orders dev"
+  },
+  "devDependencies": {
+    "bun-types": "1.3.14",
+    "typescript": "5.7.2"
   }
 }

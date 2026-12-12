@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { sha256Hex, utf8Bytes } from "../src/sha256";
+import { sha256Hex, utf8Bytes } from "../src/openapi/sha256";
 
 /**
  * The source program has no Node types, so `src/sha256.ts` is hand-written.

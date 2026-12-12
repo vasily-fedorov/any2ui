@@ -38,6 +38,8 @@ export const ApiProfileSchema = z.object({
   operations: z.record(z.string(), OperationProfileSchema),
 });
 
+export type Effect = z.infer<typeof EffectSchema>;
+export type Usefulness = z.infer<typeof UsefulnessSchema>;
 export type ApiProfile = z.infer<typeof ApiProfileSchema>;
 export type OperationProfile = z.infer<typeof OperationProfileSchema>;
 export type ApiGroup = z.infer<typeof GroupSchema>;

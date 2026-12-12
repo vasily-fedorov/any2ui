@@ -1,0 +1,21 @@
+# Target config: orders/refunds mock (packages/mock-orders, spec lands in Task 17).
+# `openapi` points at the snapshot Task 17 generates from
+# http://localhost:8090/openapi.json; the file does not exist yet. Config load
+# therefore only validates the shape — a missing spec fails later, when it is
+# actually read, with an error naming this path.
+id: orders
+title: Orders & Refunds
+openapi: ./specs/orders.json
+baseUrl: http://localhost:8090
+processes:
+  - processes/orders.md
+health:
+  path: /health
+models:
+  render: deepseek-flash-nothink
+  plan: deepseek-flash
+# No `profile` yet: the orders profile is generated in Task 17 from the live
+# spec. Until then the server runs the documented `profile: fallback` path.
+allow:
+  methods: [GET, POST, PATCH]
+  paths: ["*"]

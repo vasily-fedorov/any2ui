@@ -1,0 +1,17 @@
+# Target config: Swagger Petstore (public A2UI demo target).
+# Allowlist entry: every file in this directory is one selectable target.
+id: petstore
+title: Swagger Petstore
+openapi: ./specs/petstore.yaml
+baseUrl: http://localhost:8080/api/v3
+profile: profiles/petstore.json
+processes:
+  - processes/petstore.md
+# No `health` block on purpose: the petstore spec has no health endpoint, so the
+# server must exercise the `status: unknown` branch instead of probing one.
+models:
+  render: deepseek-flash-nothink
+  plan: deepseek-flash
+allow:
+  methods: [GET, POST, PUT, DELETE]
+  paths: ["*"]
