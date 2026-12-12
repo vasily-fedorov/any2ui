@@ -1,0 +1,7 @@
+[install]
+# Dependency versions are pinned exactly; no ^ or ~ ranges in package.json.
+exact = true
+
+[test]
+# Tests live under packages/*/test and are discovered from the repo root.
+root = "."
