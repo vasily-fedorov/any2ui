@@ -15,8 +15,8 @@ export interface ClassifiedOperations {
 }
 
 /**
- * Liveness/status endpoints. Matched on the path's trailing segment so any
- * prefix works: `/health`, `/api/health`, `/v3/health` all classify alike.
+ * Liveness/status endpoint names. Whether a path ending in one of these is
+ * actually `system` is decided by `isSystem` below.
  */
 const SYSTEM_SEGMENTS: ReadonlySet<string> = new Set([
   "health",

@@ -125,7 +125,9 @@ const TARGET_EXTENSIONS = [".yaml", ".yml"] as const;
  * scan returns the exact file name it matched rather than reconstructing one
  * later: `alpha.yml` is advertised *and* loaded, instead of `listTargets`
  * saying `alpha` while `loadConfig` looks for a nonexistent `alpha.yaml`.
- * Sorted by id for deterministic error messages and UI ordering.
+ * Sorted by id in plain code-unit order (`Array.prototype.sort` with no
+ * comparator), so ordering is byte-for-byte deterministic and independent of
+ * the host's locale or ICU data.
  */
 export function targetFiles(root: string = workspaceRoot()): Map<string, string> {
   const dir = configDir(root);
@@ -142,7 +144,7 @@ export function targetFiles(root: string = workspaceRoot()): Map<string, string>
       files.set(id, join(dir, name));
     }
   }
-  return new Map([...files].sort(([a], [b]) => a.localeCompare(b)));
+  return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /** The advertised target ids: the config directory itself is the allowlist. */
