@@ -34,3 +34,14 @@ export {
 export type { BuildPromptInput, BuildPromptResult } from "./prompt/blocks";
 export { stableStringify } from "./prompt/serialize";
 export type { ResultDigest } from "./dataset/types";
+export { DEFAULT_SESSION_TTL_MS, createSessionStore } from "./session/store";
+export type { SessionStore } from "./session/store";
+export { DIGEST_SAMPLE_SIZE, putEntity, putResult, resolveRef } from "./dataset/store";
+export type { PutEntityInput, PutOutcome, PutResultInput } from "./dataset/store";
+export {
+  DEFAULT_TIMEOUT_MS,
+  TargetRequestError,
+  TargetTimeoutError,
+  targetRequest,
+} from "./target/client";
+export type { TargetRequestOptions, TargetResponse } from "./target/client";

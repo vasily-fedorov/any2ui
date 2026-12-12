@@ -1,0 +1,199 @@
+import type { OperationDescriptor } from "../openapi/parser";
+import {
+  runtimeAbortSignal,
+  runtimeFetch,
+  runtimeProcess,
+  runtimeURLSearchParams,
+} from "../runtime";
+import type { FetchLike, HeadersLike, QueryParamsLike, RequestInitLike } from "../runtime";
+import type { TargetConfig } from "../config";
+
+export const DEFAULT_TIMEOUT_MS = 20_000;
+
+/** Thrown when the call outlives its deadline; distinguishable from a network error. */
+export class TargetTimeoutError extends Error {
+  override name = "TargetTimeoutError";
+
+  readonly timeoutMs: number;
+
+  constructor(method: string, path: string, timeoutMs: number) {
+    super(`${method} ${path}: target did not respond within ${timeoutMs}ms`);
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Thrown before the request when the model named something the operation lacks. */
+export class TargetRequestError extends Error {
+  override name = "TargetRequestError";
+}
+
+export interface TargetRequestOptions {
+  params?: Record<string, unknown>;
+  body?: unknown;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export interface TargetResponse {
+  status: number;
+  headers: Record<string, string>;
+  json: unknown;
+}
+
+const BODY_EFFECTS: ReadonlySet<string> = new Set(["create", "update", "delete"]);
+
+const SUPPORTED_LOCATIONS: ReadonlySet<string> = new Set(["path", "query", "header"]);
+
+function encodePathValue(value: unknown): string {
+  return encodeURIComponent(String(value));
+}
+
+function renderPath(
+  op: OperationDescriptor,
+  declared: ReadonlyMap<string, { name: string; in: string; required: boolean }>,
+  params: Record<string, unknown>,
+): string {
+  return op.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const value = params[name];
+    if (value === undefined || value === null) {
+      const spec = declared.get(name);
+      const requirement = spec?.required === false ? "is required by the path template" : "is required";
+      throw new TargetRequestError(
+        `${op.id}: path parameter "${name}" ${requirement} and was not provided`,
+      );
+    }
+    return encodePathValue(value);
+  });
+}
+
+/** `a=1&a=2` for arrays, a single `name=value` otherwise; nullish is dropped. */
+function appendQuery(search: QueryParamsLike, name: string, value: unknown): void {
+  if (value === undefined || value === null) return;
+  if (Array.isArray(value)) {
+    for (const item of value) appendQuery(search, name, item);
+    return;
+  }
+  search.append(name, typeof value === "object" ? JSON.stringify(value) : String(value));
+}
+
+/** Response headers are keyed lower-case: that is the canonical form callers can rely on. */
+function collectHeaders(responseHeaders: HeadersLike): Record<string, string> {
+  const headers: Record<string, string> = {};
+  responseHeaders.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+  return headers;
+}
+
+function isAbort(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const name = (error as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+/**
+ * Calls one target operation.
+ *
+ * Parameter discipline is the point: every key the caller supplies must be
+ * declared by the operation, and every path placeholder must be filled —
+ * silently dropping an invented parameter or leaving `{petId}` in the URL would
+ * make a model's mistake look like a server bug. Query arrays repeat the name
+ * (`a=1&a=2`), auth is read from `cfg.auth.tokenEnv` at call time and never
+ * logged, and only write effects carry a JSON body.
+ *
+ * Non-2xx responses are returned, not thrown: the write path maps 422 field
+ * errors from the body. Only transport failures and timeouts throw.
+ */
+export async function targetRequest(
+  cfg: Pick<TargetConfig, "baseUrl" | "auth">,
+  op: OperationDescriptor,
+  options: TargetRequestOptions,
+  fetchImpl: FetchLike = runtimeFetch,
+): Promise<TargetResponse> {
+  const params = options.params ?? {};
+  const declared = new Map(op.parameters.map((parameter) => [parameter.name, parameter]));
+
+  for (const name of Object.keys(params)) {
+    const parameter = declared.get(name);
+    if (parameter === undefined) {
+      const known = op.parameters.map((candidate) => candidate.name).join(", ") || "none";
+      throw new TargetRequestError(
+        `${op.id}: unknown parameter "${name}" (declared: ${known})`,
+      );
+    }
+    if (!SUPPORTED_LOCATIONS.has(parameter.in)) {
+      throw new TargetRequestError(
+        `${op.id}: parameter "${name}" is declared in "${parameter.in}", which is not supported`,
+      );
+    }
+  }
+
+  const path = renderPath(op, declared, params);
+  const search = new runtimeURLSearchParams();
+  for (const parameter of op.parameters) {
+    if (parameter.in !== "query") continue;
+    appendQuery(search, parameter.name, params[parameter.name]);
+  }
+
+  const headers: Record<string, string> = { ...options.headers };
+  for (const parameter of op.parameters) {
+    if (parameter.in !== "header") continue;
+    const value = params[parameter.name];
+    if (value === undefined || value === null) continue;
+    headers[parameter.name] = String(value);
+  }
+
+  if (cfg.auth !== undefined) {
+    const token = runtimeProcess.env[cfg.auth.tokenEnv];
+    if (token === undefined || token.length === 0) {
+      throw new TargetRequestError(
+        `${op.id}: auth token environment variable "${cfg.auth.tokenEnv}" is not set`,
+      );
+    }
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const method = op.method.toUpperCase();
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    if (!BODY_EFFECTS.has(op.effect)) {
+      throw new TargetRequestError(
+        `${op.id}: a request body is only allowed for write operations (effect is "${op.effect}")`,
+      );
+    }
+    body = JSON.stringify(options.body);
+    headers["content-type"] = "application/json";
+  }
+
+  const base = cfg.baseUrl.replace(/\/+$/, "");
+  const query = search.toString();
+  const url = `${base}${path.startsWith("/") ? path : `/${path}`}${query.length > 0 ? `?${query}` : ""}`;
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const init: RequestInitLike = {
+    method,
+    headers,
+    signal: runtimeAbortSignal.timeout(timeoutMs),
+    ...(body === undefined ? {} : { body }),
+  };
+
+  let response;
+  try {
+    response = await fetchImpl(url, init);
+  } catch (error) {
+    if (isAbort(error)) throw new TargetTimeoutError(method, path, timeoutMs);
+    throw error;
+  }
+
+  const text = await response.text();
+  let json: unknown = undefined;
+  if (text.length > 0) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = text;
+    }
+  }
+
+  return { status: response.status, headers: collectHeaders(response.headers), json };
+}
