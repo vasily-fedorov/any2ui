@@ -1,0 +1,308 @@
+import { parse as parseYaml } from "yaml";
+import { sha256Hex } from "./sha256";
+
+/** One callable operation, flattened from the OpenAPI document. */
+export interface OperationInput {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  description: string;
+  parameters: Array<{ name: string; in: string; required: boolean; schema: unknown }>;
+  bodySchema?: { required: string[]; properties: Record<string, unknown> };
+}
+
+/** A parsed OpenAPI document, `$ref`s resolved in place. */
+export interface OpenApiDoc {
+  openapi: string;
+  info: { title: string; version: string };
+  servers: Array<{ url: string }>;
+  paths: Record<string, Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+export interface ParsedSpec {
+  spec: OpenApiDoc;
+  operations: OperationInput[];
+  specHash: string;
+}
+
+const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
+
+/** Spec order matters for stable hashing and stable prompts; keep it explicit. */
+const METHODS_IN_ORDER: readonly string[] = HTTP_METHODS;
+
+const DESC_LIMIT = 300;
+const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+
+class SpecError extends Error {
+  override name = "SpecError";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function truncate(input: string, limit: number): string {
+  const collapsed = input.replace(/\s+/g, " ").trim();
+  return collapsed.length <= limit ? collapsed : `${collapsed.slice(0, limit - 1).trimEnd()}…`;
+}
+
+function pointerToSegments(ref: string): string[] {
+  if (!ref.startsWith("#/")) {
+    throw new SpecError(`external $ref is not supported: ${ref}`);
+  }
+  return ref
+    .slice(2)
+    .split("/")
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+
+/**
+ * Resolves every local `$ref` (`#/components/...`) in place and depth-first,
+ * with a cycle guard so a recursive schema becomes a marker rather than a stack
+ * overflow. External refs are rejected by name: silently dropping them would
+ * produce a profile that looks complete but is not.
+ */
+function resolveRefs(root: unknown, source: string): unknown {
+  const seen = new Set<string>();
+
+  const walk = (node: unknown, at: string): unknown => {
+    if (Array.isArray(node)) return node.map((item, index) => walk(item, `${at}/${index}`));
+    if (!isRecord(node)) return node;
+
+    const ref = node["$ref"];
+    if (typeof ref === "string") {
+      const segments = pointerToSegments(ref);
+      const key = segments.join("/");
+      if (seen.has(key)) return { $circularRef: ref };
+      seen.add(key);
+
+      let target: unknown = root;
+      for (const segment of segments) {
+        if (!isRecord(target) && !Array.isArray(target)) {
+          throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
+        }
+        target = (target as Record<string, unknown>)[segment];
+        if (target === undefined) {
+          throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
+        }
+      }
+
+      const resolved = walk(target, ref);
+      seen.delete(key);
+      // Sibling keys of a `$ref` are ignored by OpenAPI 3.0; only keep the target.
+      return resolved;
+    }
+
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) out[key] = walk(value, `${at}/${key}`);
+    return out;
+  };
+
+  return walk(root, "#");
+}
+
+/** Recursively sorts object keys so equivalent documents hash identically. */
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort()) out[key] = canonicalize(value[key]);
+  return out;
+}
+
+/** `GET /pet/{petId}` -> `get_pet_petid`, matching the brief's synthesis rule. */
+function synthesizeId(method: string, path: string): string {
+  const slug = path
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .map((segment) => segment.replace(/[{}]/g, "").toLowerCase())
+    .filter((segment) => segment.length > 0)
+    .join("_");
+  return sanitizeId([method.toLowerCase(), slug].filter((part) => part.length > 0).join("_"));
+}
+
+/** Regex replaces illegal characters and hard-caps at 64; empty input falls back. */
+function sanitizeId(raw: string): string {
+  if (ID_PATTERN.test(raw)) return raw;
+  const replaced = raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  const trimmed = replaced.replace(/^_+|_+$/g, "");
+  return trimmed.length > 0 ? trimmed : "operation";
+}
+
+interface CollectedOperation {
+  id: string;
+  method: string;
+  path: string;
+  node: Record<string, unknown>;
+}
+
+function collectOperations(
+  spec: OpenApiDoc,
+  pathLevelParameters: Map<string, unknown[]>,
+): CollectedOperation[] {
+  const collected: CollectedOperation[] = [];
+  const usedIds = new Set<string>();
+
+  for (const [path, rawItem] of Object.entries(spec.paths ?? {})) {
+    if (!isRecord(rawItem)) continue;
+    const item = rawItem;
+    for (const method of METHODS_IN_ORDER) {
+      const rawOperation = item[method];
+      if (!isRecord(rawOperation)) continue;
+
+      const declared = asString(rawOperation["operationId"]);
+      const baseId = declared.length > 0 ? sanitizeId(declared) : synthesizeId(method, path);
+
+      let id = baseId;
+      if (usedIds.has(id)) {
+        // Method suffix, uppercased to match the `method` field the profile carries.
+        const suffixed = `${baseId}_${method.toUpperCase()}`;
+        id = usedIds.has(suffixed) ? `${suffixed}_${usedIds.size}` : suffixed;
+      }
+      usedIds.add(id);
+
+      pathLevelParameters.set(path, asArray(item["parameters"]));
+      collected.push({ id, method: method.toUpperCase(), path, node: rawOperation });
+    }
+  }
+
+  return collected;
+}
+
+function toParameters(
+  pathLevel: unknown[],
+  operationLevel: unknown,
+): OperationInput["parameters"] {
+  // Operation-level parameters override path-level ones by (name, in).
+  const byKey = new Map<string, { name: string; in: string; required: boolean; schema: unknown }>();
+  for (const raw of [...pathLevel, ...asArray(operationLevel)]) {
+    if (!isRecord(raw)) continue;
+    const name = asString(raw["name"]);
+    const location = asString(raw["in"]);
+    if (name.length === 0) continue;
+    const resolved = isRecord(raw["schema"]) ? raw["schema"] : {};
+    byKey.set(`${location}:${name}`, {
+      name,
+      in: location,
+      // `required: true` is only meaningful for path params; honour what is written.
+      required: raw["required"] === true,
+      schema: resolved,
+    });
+  }
+  return [...byKey.values()];
+}
+
+function toBodySchema(rawBody: unknown): OperationInput["bodySchema"] | undefined {
+  if (!isRecord(rawBody)) return undefined;
+  const content = rawBody["content"];
+  if (!isRecord(content)) return undefined;
+
+  let chosen: Record<string, unknown> | undefined;
+  for (const mediaType of ["application/json", "application/*+json", "*/*"]) {
+    const entry = content[mediaType];
+    if (isRecord(entry) && isRecord(entry["schema"])) {
+      chosen = entry["schema"];
+      break;
+    }
+  }
+  if (chosen === undefined) {
+    for (const entry of Object.values(content)) {
+      if (isRecord(entry) && isRecord(entry["schema"])) {
+        chosen = entry["schema"];
+        break;
+      }
+    }
+  }
+  if (chosen === undefined) return undefined;
+
+  const required = asArray(chosen["required"]).filter(
+    (value): value is string => typeof value === "string",
+  );
+  const properties = isRecord(chosen["properties"]) ? chosen["properties"] : {};
+  return { required, properties };
+}
+
+/**
+ * Parses an OpenAPI document (YAML or JSON text) into the flat operation list
+ * the profiler prompts over. `baseUrl` overrides the document's first server
+ * entry; it is recorded on the returned doc so the CLI can report it.
+ */
+export function parseSpec(yamlOrJson: string, baseUrl?: string): ParsedSpec {
+  const trimmed = yamlOrJson.trim();
+  if (trimmed.length === 0) throw new SpecError("spec is empty");
+
+  let document: unknown;
+  if (trimmed.startsWith("{")) {
+    try {
+      document = JSON.parse(trimmed);
+    } catch (error) {
+      throw new SpecError(`spec is not valid JSON: ${(error as Error).message}`);
+    }
+  } else {
+    try {
+      document = parseYaml(trimmed);
+    } catch (error) {
+      throw new SpecError(`spec is not valid YAML: ${(error as Error).message}`);
+    }
+  }
+
+  if (!isRecord(document)) throw new SpecError("spec root is not an object");
+  if (typeof document["openapi"] !== "string") {
+    throw new SpecError("spec is missing the `openapi` version field");
+  }
+  if (!isRecord(document["paths"])) {
+    throw new SpecError("spec is missing a `paths` object");
+  }
+
+  const resolved = resolveRefs(document, "spec");
+  if (!isRecord(resolved)) throw new SpecError("spec root is not an object");
+
+  const rawServers = asArray(resolved["servers"]);
+  const servers: Array<{ url: string }> = rawServers
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .map((entry) => ({ url: asString(entry["url"]) }))
+    .filter((entry) => entry.url.length > 0);
+  if (baseUrl !== undefined && baseUrl.length > 0) {
+    if (servers.length > 0) servers[0] = { url: baseUrl };
+    else servers.push({ url: baseUrl });
+  }
+
+  const info = isRecord(resolved["info"]) ? resolved["info"] : {};
+  const spec: OpenApiDoc = {
+    ...(resolved as Record<string, unknown>),
+    openapi: asString(resolved["openapi"]),
+    info: { title: asString(info["title"]), version: asString(info["version"]) },
+    servers,
+    paths: resolved["paths"] as Record<string, Record<string, unknown>>,
+  };
+
+  const pathLevelParameters = new Map<string, unknown[]>();
+  const collected = collectOperations(spec, pathLevelParameters);
+
+  const operations: OperationInput[] = collected.map(({ id, method, path, node }) => {
+    const parsed: OperationInput = {
+      id,
+      method,
+      path,
+      summary: asString(node["summary"]),
+      description: truncate(asString(node["description"]), DESC_LIMIT),
+      parameters: toParameters(pathLevelParameters.get(path) ?? [], node["parameters"]),
+    };
+    const bodySchema = toBodySchema(node["requestBody"]);
+    return bodySchema === undefined ? parsed : { ...parsed, bodySchema };
+  });
+
+  const specHash = sha256Hex(JSON.stringify(canonicalize(resolved)));
+
+  return { spec, operations, specHash };
+}
