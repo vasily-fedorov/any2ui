@@ -25,14 +25,29 @@ export interface MergeBase {
   operations: readonly OperationInput[];
 }
 
-/** Override keys that would corrupt the seam if a human wrote them by hand. */
+/**
+ * Belt and braces: `ProfileOverridesSchema` already rejects these keys when an
+ * overrides *file* is read, but `mergeProfile` is a public function and a caller
+ * can hand-build the object. Corrupting the seam must fail loudly either way.
+ */
 const FORBIDDEN_OVERRIDE_KEYS = ["id", "method", "path", "manual"] as const;
 
 const NOTES_LIMIT = 200;
 
+function truncateNote(text: string): string {
+  return text.length <= NOTES_LIMIT ? text : `${text.slice(0, NOTES_LIMIT - 1)}…`;
+}
+
+/** The existing text yields room to `extra`: truncating the join ate the marker. */
 function appendNote(existing: string | undefined, extra: string): string {
-  const joined = existing === undefined || existing.length === 0 ? extra : `${existing}; ${extra}`;
-  return joined.length <= NOTES_LIMIT ? joined : `${joined.slice(0, NOTES_LIMIT - 1)}…`;
+  const marker = truncateNote(extra);
+  if (existing === undefined || existing.length === 0) return marker;
+  const separator = "; ";
+  const room = NOTES_LIMIT - separator.length - marker.length;
+  if (room <= 1) return marker;
+  const base = existing.endsWith("…") ? existing.slice(0, -1) : existing;
+  const head = base.length <= room ? base : `${base.slice(0, room - 1)}…`;
+  return `${head}${separator}${marker}`;
 }
 
 function sortedUnique(values: Iterable<string>): string[] {

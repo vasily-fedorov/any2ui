@@ -36,8 +36,10 @@ export type Pass2Result = Record<string, Pass2Entry>;
  * fails the schema and triggers the retry rather than being stripped silently —
  * the same discipline pass 1 applies to its response.
  *
- * Length is *not* a schema constraint: an over-long answer is real work that
- * needs shortening, not a payload to throw away and regenerate wholesale.
+ * The `max()` here only guards against runaway output; it is not the design's
+ * limit. The real limits (`PASS2_WHEN_LIMIT`/`PASS2_NOT_LIMIT`) are enforced
+ * after the call by the per-field repair and, as a last resort, by smart
+ * truncation with a recorded note.
  */
 const Pass2OperationSchema = z
   .object({
@@ -356,21 +358,52 @@ export async function pass2(
 }
 
 /**
- * One shorten call per chunk of over-long entries. Failures are tolerated on
- * purpose (`safeParse` + replace-what-fits): the caller then truncates the rest
- * and records a note, so a gateway hiccup mid-repair cannot lose the whole run.
+ * One shorten call per chunk of over-long entries, applied **per field**: a
+ * repaired value replaces the original only when it is non-empty and within
+ * that field's limit. A repair that empties `when` or `not`, or comes back just
+ * as long, is a repair failure for that field — the original is kept and the
+ * caller's smart truncation handles it with a note. Replacing the whole entry
+ * would let a bad repair erase a good neighbouring field with no trace.
+ *
+ * `when` is allowed to be empty by the shorten schema (unlike the generation
+ * schema) so one empty field cannot discard the whole batch's repairs; the
+ * per-field check below is what rejects it.
  */
+const ShortenOperationSchema = z
+  .object({
+    id: z.string().min(1),
+    when: z.string().max(PASS2_RAW_LIMIT),
+    not: z.string().max(PASS2_RAW_LIMIT),
+  })
+  .strict();
+
+const ShortenResponseSchema = z.object({ ops: z.array(ShortenOperationSchema) }).strict();
+
+interface OverlongFields {
+  when: boolean;
+  not: boolean;
+}
+
+function acceptedRepair(value: string, limit: number): boolean {
+  const text = normalize(value);
+  return text.length > 0 && text.length <= limit;
+}
+
 async function shortenOverlong(
   collected: Map<string, { when: string; not: string }>,
   partial: Record<string, Partial<OperationProfile>>,
   opsById: ReadonlyMap<string, OperationInput>,
   llm: Llm,
 ): Promise<void> {
-  const offending = uniqueSorted(
-    [...collected].filter(
-      ([, entry]) => overlong(entry.when, PASS2_WHEN_LIMIT) || overlong(entry.not, PASS2_NOT_LIMIT),
-    ).map(([id]) => id),
-  );
+  const overlongFields = new Map<string, OverlongFields>();
+  for (const [id, entry] of collected) {
+    const fields = {
+      when: overlong(entry.when, PASS2_WHEN_LIMIT),
+      not: overlong(entry.not, PASS2_NOT_LIMIT),
+    };
+    if (fields.when || fields.not) overlongFields.set(id, fields);
+  }
+  const offending = uniqueSorted(overlongFields.keys());
   if (offending.length === 0) return;
 
   for (const batch of chunk(offending, PASS2_CHUNK_SIZE)) {
@@ -382,21 +415,31 @@ async function shortenOverlong(
         not: entry?.not ?? "",
       };
     });
-    let response: Pass2Response;
+    let repairs: Map<string, { when: string; not: string }>;
     try {
       const raw = await llm.completeJson<unknown>(PASS2_SYSTEM_PROMPT, buildShortenPrompt(rows), {
         maxTokens: PASS2_MAX_TOKENS,
       });
-      const parsed = Pass2ResponseSchema.safeParse(raw);
+      const parsed = ShortenResponseSchema.safeParse(raw);
       if (!parsed.success) continue;
-      response = parsed.data;
+      repairs = new Map(parsed.data.ops.map((entry) => [entry.id, entry]));
     } catch {
       continue;
     }
-    const allowed = new Set(batch);
-    for (const entry of response.ops) {
-      if (!allowed.has(entry.id)) continue;
-      collected.set(entry.id, { when: normalize(entry.when), not: normalize(entry.not) });
+    for (const id of batch) {
+      const original = collected.get(id);
+      const fields = overlongFields.get(id);
+      const repair = repairs.get(id);
+      if (original === undefined || fields === undefined || repair === undefined) continue;
+      let when = original.when;
+      let not = original.not;
+      if (fields.when && acceptedRepair(repair.when, PASS2_WHEN_LIMIT)) {
+        when = normalize(repair.when);
+      }
+      if (fields.not && acceptedRepair(repair.not, PASS2_NOT_LIMIT)) {
+        not = normalize(repair.not);
+      }
+      collected.set(id, { when, not });
     }
   }
 }

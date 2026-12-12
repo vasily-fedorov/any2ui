@@ -122,6 +122,48 @@ describe("mergeProfile", () => {
     expect(merged.operations.GetChannel!.notes).toBe("from pass1; from pass2");
   });
 
+  test("длинная заметка прохода 1 не съедает добавленный маркер", () => {
+    const longNote = "старая заметка ".repeat(11).trim();
+    expect(longNote.length).toBeLessThan(200);
+    const withNote: GeneratedProfile = {
+      ...generated,
+      operations: {
+        ...generated.operations,
+        GetChannel: { ...generated.operations.GetChannel!, notes: longNote },
+      },
+    };
+    const merged = mergeProfile(
+      { generated: withNote, discriminated, operations: ops },
+      { mergedInto: { GetChannel: "GetAllChannels" } },
+    );
+    const notes = merged.operations.GetChannel!.notes!;
+    expect(notes.endsWith("merged into GetAllChannels")).toBe(true);
+    expect(notes.length).toBeLessThanOrEqual(200);
+  });
+
+  test("заметка прохода 1 и прохода 2 обе выживают в пределах лимита", () => {
+    const longNote = "проход1 ".repeat(20).trim();
+    expect(longNote.length).toBeLessThan(200);
+    const withNote: GeneratedProfile = {
+      ...generated,
+      operations: {
+        ...generated.operations,
+        GetChannel: { ...generated.operations.GetChannel!, notes: longNote },
+      },
+    };
+    const merged = mergeProfile({
+      generated: withNote,
+      discriminated: {
+        ...discriminated,
+        GetChannel: { ...discriminated.GetChannel, notes: "not auto-truncated" },
+      },
+      operations: ops,
+    });
+    const notes = merged.operations.GetChannel!.notes!;
+    expect(notes.endsWith("not auto-truncated")).toBe(true);
+    expect(notes.length).toBeLessThanOrEqual(200);
+  });
+
   test("неизвестный id в overrides — ошибка, а не молчаливый no-op", () => {
     expect(() => mergeProfile(base, { hidden: ["GhostChannel"] })).toThrow(
       /overrides reference unknown operations: GhostChannel/,

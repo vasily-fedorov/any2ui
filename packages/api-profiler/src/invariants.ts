@@ -1,5 +1,6 @@
 import { checkProfileInvariants } from "@a2ui/shared-protocol";
 import type { ApiProfile } from "@a2ui/shared-protocol";
+import { PASS2_NOT_LIMIT, PASS2_WHEN_LIMIT } from "./pass2-discriminate";
 
 /**
  * Every reason the profile cannot be served, sorted, `[]` when runnable.
@@ -15,8 +16,8 @@ export function profileViolations(profile: ApiProfile, specIds: readonly string[
 
   for (const [id, operation] of Object.entries(profile.operations)) {
     if (operation.when.trim().length === 0) violations.push(`operation has blank when: ${id}`);
-    if (operation.when.length > 110) violations.push(`operation when is too long: ${id}`);
-    if (operation.not.length > 80) violations.push(`operation not is too long: ${id}`);
+    if (operation.when.length > PASS2_WHEN_LIMIT) violations.push(`operation when is too long: ${id}`);
+    if (operation.not.length > PASS2_NOT_LIMIT) violations.push(`operation not is too long: ${id}`);
   }
 
   const groupCounts = new Map<string, number>();

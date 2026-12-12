@@ -3,7 +3,10 @@ import {
   DiscriminatedProfileSchema,
   ProfileOverridesSchema,
   canReuse,
+  canReusePass2,
   discriminatedPathFor,
+  hashOperations,
+  pass2ProvenanceGaps,
 } from "../src/artifacts";
 import { GeneratedProfileSchema } from "../src/generated-profile";
 import { PASS2_PROMPT_VERSION } from "../src/pass2-discriminate";
@@ -147,5 +150,118 @@ describe("схемы артефактов", () => {
 
   test("overrides: неизвестный ключ верхнего уровня отвергается", () => {
     expect(ProfileOverridesSchema.safeParse({ bogus: true }).success).toBe(false);
+  });
+
+  test("overrides: опечатка в ключе операции отвергается, а не превращается в пустой патч", () => {
+    const result = ProfileOverridesSchema.safeParse({
+      operations: { getPetById: { wheen: "typo" } },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  test("overrides: id/method/path/manual/hidden отвергаются схемой, а не падают в no-op", () => {
+    for (const key of ["id", "method", "path", "manual", "hidden"] as const) {
+      expect(
+        ProfileOverridesSchema.safeParse({ operations: { getPetById: { [key]: "x" } } }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+
+describe("pass2 provenance", () => {
+  const generated = GeneratedProfileSchema.parse({
+    version: 1,
+    targetId: "petstore",
+    specHash: "spec-hash",
+    promptVersion: "pass1-v3",
+    model: "deepseek-flash",
+    generatedAt: "2026-12-12T00:00:00.000Z",
+    openapi: { title: "Petstore", version: "1", serverUrl: null },
+    groups: [{ id: "pets", title: "Pets", purpose: "", operationIds: ["getPetById"] }],
+    operations: {
+      getPetById: {
+        usefulness: "core",
+        effect: "read",
+        adminOnly: false,
+        requires: [],
+        aliases: [],
+        intents: [],
+      },
+    },
+  });
+
+  const discriminated = (overrides: Record<string, unknown> = {}) => ({
+    version: 1,
+    targetId: "petstore",
+    specHash: "spec-hash",
+    promptVersion: PASS2_PROMPT_VERSION,
+    model: "deepseek-flash",
+    generatedAt: "2026-12-12T00:00:01.000Z",
+    pass1PromptVersion: generated.promptVersion,
+    pass1SpecHash: generated.specHash,
+    pass1OperationsHash: hashOperations(generated.operations),
+    operations: { getPetById: { when: "Получить питомца", not: "" } },
+    ...overrides,
+  });
+
+  test("точное совпадение провенанса — переиспользуем", () => {
+    const parsed = DiscriminatedProfileSchema.parse(discriminated());
+    const key = {
+      targetId: "petstore",
+      specHash: "spec-hash",
+      model: "deepseek-flash",
+      promptVersion: PASS2_PROMPT_VERSION,
+      pass1PromptVersion: generated.promptVersion,
+      pass1SpecHash: generated.specHash,
+      pass1OperationsHash: hashOperations(generated.operations),
+    };
+    expect(canReusePass2(parsed, key, "discriminated profile")).toEqual({ reuse: true });
+    expect(pass2ProvenanceGaps(generated, parsed)).toEqual([]);
+  });
+
+  test("bump pass-2 promptVersion делает артефакт переиспользуемым=false, а не невалидным", () => {
+    const parsed = DiscriminatedProfileSchema.parse(discriminated());
+    const key = {
+      targetId: "petstore",
+      specHash: "spec-hash",
+      model: "deepseek-flash",
+      promptVersion: "pass2-v2",
+      pass1PromptVersion: generated.promptVersion,
+      pass1SpecHash: generated.specHash,
+      pass1OperationsHash: hashOperations(generated.operations),
+    };
+    const decision = canReusePass2(parsed, key, "discriminated profile");
+    expect(decision.reuse).toBe(false);
+    expect(decision.reuse === false && decision.reason).toContain("promptVersion");
+  });
+
+  test("старый артефакт без провенанса разбирается и называется как stale", () => {
+    const legacy = discriminated();
+    delete (legacy as Record<string, unknown>)["pass1PromptVersion"];
+    delete (legacy as Record<string, unknown>)["pass1SpecHash"];
+    delete (legacy as Record<string, unknown>)["pass1OperationsHash"];
+    const parsed = DiscriminatedProfileSchema.parse(legacy);
+    const key = {
+      targetId: "petstore",
+      specHash: "spec-hash",
+      model: "deepseek-flash",
+      promptVersion: PASS2_PROMPT_VERSION,
+      pass1PromptVersion: generated.promptVersion,
+      pass1SpecHash: generated.specHash,
+      pass1OperationsHash: hashOperations(generated.operations),
+    };
+    const decision = canReusePass2(parsed, key, "discriminated profile");
+    expect(decision.reuse).toBe(false);
+    expect(decision.reuse === false && decision.reason).toContain("pass1PromptVersion");
+  });
+
+  test("расхождение model и провенанса названо по полю", () => {
+    const parsed = DiscriminatedProfileSchema.parse(
+      discriminated({ model: "model-A", pass1PromptVersion: "pass1-v2" }),
+    );
+    const gaps = pass2ProvenanceGaps(generated, parsed);
+    expect(gaps.some((gap) => gap.startsWith("model "))).toBe(true);
+    expect(gaps.some((gap) => gap.startsWith("pass1PromptVersion "))).toBe(true);
   });
 });

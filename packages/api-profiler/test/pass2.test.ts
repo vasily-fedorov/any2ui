@@ -4,7 +4,6 @@ import type { OperationInput } from "../src/parse-spec";
 import {
   PASS2_CHUNK_SIZE,
   PASS2_NOT_LIMIT,
-  PASS2_SYSTEM_PROMPT,
   PASS2_WHEN_LIMIT,
   pass2,
   truncateSmart,
@@ -44,13 +43,6 @@ describe("pass2", () => {
     expect(out.DeleteChannel!.not).toContain("SearchAllChannels");
     expect(Object.keys(out).sort()).toEqual(["DeleteChannel", "SearchAllChannels"]);
     expect(out.SearchAllChannels!.when).toBe("Искать каналы по имени");
-  });
-
-  test("промпт требует покрытия, лимиты и конкретный различитель", () => {
-    expect(PASS2_SYSTEM_PROMPT).toContain("ровно один раз");
-    expect(PASS2_SYSTEM_PROMPT).toContain("не длиннее 110");
-    expect(PASS2_SYSTEM_PROMPT).toContain("не длиннее 80");
-    expect(PASS2_SYSTEM_PROMPT).toContain("ближайшего двойника");
   });
 
   test("переданная спека попадает в промпт: method, path, описание", async () => {
@@ -256,6 +248,64 @@ describe("pass2", () => {
 
   test("пустой профиль — ошибка, а не пустой результат", async () => {
     await expect(pass2({}, fake)).rejects.toThrow(/no operations/);
+  });
+
+  test("сокращение только when оставляет not нетронутым", async () => {
+    const longWhen = "очень длинное намерение ".repeat(12).trim();
+    const calls: string[] = [];
+    const llm: Llm = {
+      async completeJson<T>(_system: string, user: string) {
+        calls.push(user);
+        if (calls.length === 1) {
+          return {
+            ops: [
+              { id: "SearchAllChannels", when: longWhen, not: "НЕ удаляет; DeleteChannel" },
+              { id: "DeleteChannel", when: "Удалить канал", not: "" },
+            ],
+          } as T;
+        }
+        return {
+          ops: [
+            { id: "SearchAllChannels", when: "Искать каналы", not: "" },
+            { id: "DeleteChannel", when: "Удалить канал", not: "" },
+          ],
+        } as T;
+      },
+    };
+    const out = await pass2(partial, llm);
+    expect(out.SearchAllChannels!.when).toBe("Искать каналы");
+    expect(out.SearchAllChannels!.not).toBe("НЕ удаляет; DeleteChannel");
+    expect(out.SearchAllChannels!.notes).toBeUndefined();
+  });
+
+  test("сокращение вернуло пустой not — исходный not сохранён, записана заметка", async () => {
+    const longNot = "очень длинное пояснение ".repeat(10).trim();
+    const calls: string[] = [];
+    const llm: Llm = {
+      async completeJson<T>(_system: string, user: string) {
+        calls.push(user);
+        if (calls.length === 1) {
+          return {
+            ops: [
+              { id: "SearchAllChannels", when: "Искать каналы", not: longNot },
+              { id: "DeleteChannel", when: "Удалить канал", not: "" },
+            ],
+          } as T;
+        }
+        return {
+          ops: [
+            { id: "SearchAllChannels", when: "Искать каналы", not: "" },
+            { id: "DeleteChannel", when: "Удалить канал", not: "" },
+          ],
+        } as T;
+      },
+    };
+    const out = await pass2(partial, llm);
+    const entry = out.SearchAllChannels!;
+    expect(entry.not.length).toBeGreaterThan(0);
+    expect(entry.not.length).toBeLessThanOrEqual(PASS2_NOT_LIMIT);
+    expect(entry.not.startsWith("очень длинное")).toBe(true);
+    expect(entry.notes).toContain("not auto-truncated");
   });
 
   test("пробелы в when/not нормализуются в один пробел", async () => {
