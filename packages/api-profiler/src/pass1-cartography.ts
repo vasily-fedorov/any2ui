@@ -24,19 +24,43 @@ export interface Pass1Result {
 /**
  * Pass 1 asks for everything except `when`/`not` (those are pass 2's job), so
  * the response type is *derived* from the shared contract rather than copied:
- * a field added to `OperationProfileSchema` flows through automatically. The
- * omissions are the pass-2 fields and the spec-derived `method`/`path`, which
- * the model never sees. `notes` stays tolerant of `null` and overlong text
- * because models express "no note" that way and padding a sentence is not
- * worth a retry; `pass1` normalizes `null` to absent and truncates the rest.
+ * a field added to `OperationProfileSchema` flows through automatically.
+ *
+ * Deliberately excluded:
+ * - `when`/`not` — pass 2's output; emitting them here would be fabricated.
+ * - `method`/`path` — spec-derived; the model never sees or returns them.
+ * - `manual`/`hidden` — reserved for human overrides in
+ *   `profiles/<target>.overrides.json`. They are re-declared as `z.never()`
+ *   rather than merely omitted, so a model that invents them is *rejected*
+ *   (triggering the existing retry) instead of having the fields stripped
+ *   silently — an inventing model is a signal, not noise to hide.
+ *
+ * The three arrays are re-declared via `removeDefault()`: the shared contract
+ * defaults them to `[]`, but in a model response a missing array means the
+ * model skipped required work and must fail the schema and retry.
+ *
+ * `notes` stays tolerant of `null` and overlong text because models express
+ * "no note" that way and padding a sentence is not worth a retry; `pass1`
+ * normalizes `null` to absent and truncates the rest.
  */
 const Pass1OperationSchema = OperationProfileSchema.omit({
   method: true,
   path: true,
   when: true,
   not: true,
+  manual: true,
+  hidden: true,
 }).extend({
+  requires: OperationProfileSchema.shape.requires.removeDefault(),
+  aliases: OperationProfileSchema.shape.aliases.removeDefault(),
+  intents: OperationProfileSchema.shape.intents.removeDefault(),
   notes: z.string().nullish(),
+  manual: z.never({
+    message: "manual is a human override; do not emit it",
+  }).optional(),
+  hidden: z.never({
+    message: "hidden is a human override; do not emit it",
+  }).optional(),
 });
 
 const Pass1ResponseSchema = z.object({

@@ -130,6 +130,24 @@ describe("createOpenAiLlm", () => {
     expect(llm.usage?.()).toMatchObject({ jsonModeRejected: false, retryUsed: false, requests: 1 });
   });
 
+  test("503 на первой попытке → один повтор, затем успех", async () => {
+    const { fetchImpl, calls } = fakeFetch((_call, index) =>
+      index === 0
+        ? { status: 503, body: '{"error":"upstream unavailable"}' }
+        : { body: completion('{"ok":4}') },
+    );
+    const llm = createOpenAiLlm({ ...cfg, fetchImpl });
+
+    expect(await llm.completeJson<{ ok: number }>("s", "u")).toEqual({ ok: 4 });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body["response_format"]).toEqual({ type: "json_object" });
+    expect(llm.usage?.()).toMatchObject({
+      jsonModeRejected: false,
+      retryUsed: true,
+      requests: 2,
+    });
+  });
+
   test("401 — своя ошибка, а не фантомный отказ json mode", async () => {
     const { fetchImpl, calls } = fakeFetch(() => ({ status: 401, body: '{"error":"bad key"}' }));
     const llm = createOpenAiLlm({ ...cfg, fetchImpl });

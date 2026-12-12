@@ -335,8 +335,66 @@ describe("pass1: чанки и пост-обработка", () => {
     expect(res.groups[0]!.operationIds).toHaveLength(2);
   });
 
-  test("notes длиннее 120 символов обрезается, а не принимается молча", async () => {
-    const long = "x".repeat(300);
+  test("manual/hidden от модели отвергаются, а не проникают в operations", async () => {
+    let attempt = 0;
+    const llm: Llm = {
+      async completeJson<T>(_system: string, user: string) {
+        attempt += 1;
+        if (attempt === 2) expect(user).toContain("manual");
+        return {
+          groups: [{ id: "pets", title: "Питомцы", purpose: "", operationIds: ["GetPet", "CreatePet"] }],
+          operations: ["GetPet", "CreatePet"].map((id) => ({
+            id,
+            usefulness: "core",
+            effect: "read",
+            adminOnly: false,
+            requires: [],
+            aliases: [],
+            intents: [],
+            manual: true,
+            hidden: true,
+          })),
+        } as T;
+      },
+    };
+
+    await expect(pass1(ops, llm)).rejects.toThrow(/does not match the schema twice/);
+    expect(attempt).toBe(2);
+  });
+
+  test("payload без aliases падает по схеме и идёт на повтор", async () => {
+    let attempt = 0;
+    const llm: Llm = {
+      async completeJson<T>(_system: string, user: string) {
+        attempt += 1;
+        if (attempt === 2) expect(user).toContain("aliases");
+        return {
+          groups: [{ id: "pets", title: "Питомцы", purpose: "", operationIds: ["GetPet", "CreatePet"] }],
+          operations: ["GetPet", "CreatePet"].map((id) => ({
+            id,
+            usefulness: "core",
+            effect: "read",
+            adminOnly: false,
+            requires: [],
+            intents: [],
+          })),
+        } as T;
+      },
+    };
+
+    await expect(pass1(ops, llm)).rejects.toThrow(/does not match the schema twice/);
+    expect(attempt).toBe(2);
+  });
+
+  test("валидный payload проходит и не несёт ключей manual/hidden", async () => {
+    const res = await pass1(ops, fakeLlm);
+    for (const operation of Object.values(res.operations)) {
+      expect(operation).not.toHaveProperty("manual");
+      expect(operation).not.toHaveProperty("hidden");
+    }
+  });
+
+  test("notes длиннее 120 символов обрезается, а не принимается молча", async () => {    const long = "x".repeat(300);
     const llm: Llm = {
       async completeJson<T>() {
         return {

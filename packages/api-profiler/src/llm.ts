@@ -16,7 +16,7 @@ export interface LlmUsage {
   jsonModeRejected: boolean;
   /** The payload was parsed out of surrounding text, not as-is. */
   braceExtractionUsed: boolean;
-  /** The single extra attempt with an explicit "return only JSON" instruction fired. */
+  /** The single extra attempt fired: a plain resend after a 5xx, or the stricter prompt after a JSON-mode rejection. */
   retryUsed: boolean;
 }
 
@@ -92,11 +92,19 @@ function isJsonModeRejection(error: LlmRequestError): boolean {
   return /response_?format|json_object|json mode/i.test(error.detail);
 }
 
+function isTransientServerFault(error: LlmRequestError): boolean {
+  return error.status >= 500 && error.status <= 599;
+}
+
 /**
  * OpenAI-compatible chat client with the gateway's JSON handling made
  * explicit: `response_format: json_object` is a best-effort attempt, parsing
  * falls back to the outermost object, and one plain retry with a stricter
  * instruction covers gates that reject or ignore JSON mode.
+ *
+ * A 5xx is a transient server fault, so it gets exactly one resend of the same
+ * request; auth/not-found/rate-limit and other client errors surface at once
+ * rather than burning a second doomed call.
  */
 export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
   const doFetch = cfg.fetchImpl ?? runtimeFetch;
@@ -167,13 +175,15 @@ export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
       const maxTokens = opts?.maxTokens ?? 24000;
 
       let first: { content: string; parsed: { value: unknown; extracted: boolean } } | undefined;
+      let resendIdentical = false;
       try {
         first = await request(system, user, maxTokens, true);
       } catch (error) {
         if (error instanceof LlmRequestError && isJsonModeRejection(error)) {
           usage.jsonModeRejected = true;
+        } else if (error instanceof LlmRequestError && isTransientServerFault(error)) {
+          resendIdentical = true;
         } else if (error instanceof LlmRequestError) {
-          // Auth, not-found, rate-limit, server fault: this is the real error.
           throw error;
         }
       }
@@ -181,7 +191,9 @@ export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
       if (first !== undefined) return first.parsed.value as T;
 
       usage.retryUsed = true;
-      const second = await request(system + RETRY_INSTRUCTION, user, maxTokens, false);
+      const second = resendIdentical
+        ? await request(system, user, maxTokens, true)
+        : await request(system + RETRY_INSTRUCTION, user, maxTokens, false);
       return second.parsed.value as T;
     },
 
