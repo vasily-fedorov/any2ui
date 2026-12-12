@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { chunk } from "../src/chunk";
 import type { Llm } from "../src/llm";
 import type { OperationInput } from "../src/parse-spec";
-import { PASS1_CHUNK_SIZE, PASS1_SYSTEM_PROMPT, pass1 } from "../src/pass1-cartography";
+import {
+  PASS1_CHUNK_SIZE,
+  PASS1_NOTES_LIMIT,
+  PASS1_SYSTEM_PROMPT,
+  pass1,
+} from "../src/pass1-cartography";
 
 const op = (id: string, method = "GET"): OperationInput => ({
   id,
@@ -328,6 +333,42 @@ describe("pass1: чанки и пост-обработка", () => {
     const res = await pass1(ops, llm);
     expect(attempt).toBe(2);
     expect(res.groups[0]!.operationIds).toHaveLength(2);
+  });
+
+  test("notes длиннее 120 символов обрезается, а не принимается молча", async () => {
+    const long = "x".repeat(300);
+    const llm: Llm = {
+      async completeJson<T>() {
+        return {
+          groups: [{ id: "pets", title: "Питомцы", purpose: "", operationIds: ["GetPet", "CreatePet"] }],
+          operations: ["GetPet", "CreatePet"].map((id) => ({
+            id,
+            usefulness: "core",
+            effect: "read",
+            adminOnly: false,
+            requires: [],
+            aliases: [],
+            intents: [],
+            notes: long,
+          })),
+        } as T;
+      },
+    };
+
+    const res = await pass1(ops, llm);
+    for (const operation of Object.values(res.operations)) {
+      expect(operation.notes!.length).toBeLessThanOrEqual(120);
+      expect(operation.notes!.endsWith("…")).toBe(true);
+    }
+  });
+
+  test("промпт и схема согласны про лимит notes (120)", () => {
+    expect(PASS1_SYSTEM_PROMPT).toContain("≤120");
+    expect(PASS1_NOTES_LIMIT).toBe(120);
+  });
+
+  test("body: null в промпте означает отсутствие JSON-тела", () => {
+    expect(PASS1_SYSTEM_PROMPT).toContain("body: null");
   });
 
   test("пустой вход — явная ошибка", async () => {

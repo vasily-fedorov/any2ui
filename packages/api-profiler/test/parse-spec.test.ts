@@ -229,6 +229,204 @@ paths:
 `;
     expect(parseSpec(doc).operations.map((o) => o.id)).toEqual(["Same", "Same_GET"]);
   });
+
+  test("коллизия двух 64-символьных id остаётся в контракте 64 символов", () => {
+    const long = "a".repeat(64);
+    const doc = `
+openapi: 3.0.4
+info: { title: Dup, version: "1.0" }
+paths:
+  /a:
+    get:
+      operationId: ${long}
+      responses: { "200": { description: ok } }
+  /b:
+    get:
+      operationId: ${long}
+      responses: { "200": { description: ok } }
+`;
+    const ids = parseSpec(doc).operations.map((o) => o.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) {
+      expect(id.length).toBeLessThanOrEqual(64);
+      expect(id).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    }
+  });
+
+  test("три одинаковых id: третий получает счётчик, а не коллизию", () => {
+    const doc = `
+openapi: 3.0.4
+info: { title: Dup, version: "1.0" }
+paths:
+  /a:
+    get:
+      operationId: Same
+      responses: { "200": { description: ok } }
+  /b:
+    get:
+      operationId: Same
+      responses: { "200": { description: ok } }
+  /c:
+    get:
+      operationId: Same
+      responses: { "200": { description: ok } }
+`;
+    const ids = parseSpec(doc).operations.map((o) => o.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).toEqual(["Same", "Same_GET", "Same_2"]);
+  });
+});
+
+describe("parseSpec: тело запроса по media type", () => {
+  const withContent = (content: string): string => `
+openapi: 3.0.4
+info: { title: Media, version: "1.0" }
+paths:
+  /m:
+    post:
+      operationId: PostM
+      requestBody:
+        content:
+${content}
+      responses: { "200": { description: ok } }
+`;
+
+  test("vendor +json выигрывает у XML, даже если XML идёт первым", () => {
+    const doc = withContent(`          application/xml:
+            schema:
+              type: object
+              properties:
+                fromXml: { type: string }
+          application/vnd.api+json:
+            schema:
+              type: object
+              properties:
+                fromVendorJson: { type: string }`);
+    const props = Object.keys(parseSpec(doc).operations[0]!.bodySchema?.properties ?? {});
+    expect(props).toEqual(["fromVendorJson"]);
+  });
+
+  test("точный application/json выигрывает у vendor +json", () => {
+    const doc = withContent(`          application/vnd.api+json:
+            schema: { type: object, properties: { fromVendor: { type: string } } }
+          application/json:
+            schema: { type: object, properties: { fromPlain: { type: string } } }`);
+    const props = Object.keys(parseSpec(doc).operations[0]!.bodySchema?.properties ?? {});
+    expect(props).toEqual(["fromPlain"]);
+  });
+
+  test("с parameters после media type всё ещё матчится", () => {
+    const doc = withContent(`          "application/json; charset=utf-8":
+            schema: { type: object, properties: { withCharset: { type: string } } }`);
+    const props = Object.keys(parseSpec(doc).operations[0]!.bodySchema?.properties ?? {});
+    expect(props).toEqual(["withCharset"]);
+  });
+
+  test("бинарное тело не превращается в пустой JSON-объект", () => {
+    const doc = withContent(`          application/octet-stream:
+            schema: { type: string, format: binary }`);
+    expect(parseSpec(doc).operations[0]!.bodySchema).toBeUndefined();
+  });
+
+  test("тело без схемы — undefined", () => {
+    const doc = withContent(`          application/json:
+            example: {}`);
+    expect(parseSpec(doc).operations[0]!.bodySchema).toBeUndefined();
+  });
+});
+
+describe("parseSpec: мемоизация $ref", () => {
+  function diamond(depth: number): string {
+    const schemas: string[] = [];
+    for (let level = depth; level >= 0; level--) {
+      if (level === depth) {
+        schemas.push(`    L${level}:\n      type: object\n      properties:\n        leaf: { type: string }`);
+      } else {
+        schemas.push(
+          `    L${level}:\n      type: object\n      properties:\n` +
+            `        left: { $ref: "#/components/schemas/L${level + 1}" }\n` +
+            `        right: { $ref: "#/components/schemas/L${level + 1}" }`,
+        );
+      }
+    }
+    return `
+openapi: 3.0.4
+info: { title: Diamond, version: "1.0" }
+components:
+  schemas:
+${schemas.join("\n")}
+paths:
+  /d:
+    post:
+      operationId: PostD
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/L0" }
+      responses: { "200": { description: ok } }
+`;
+  }
+
+  test("depth-16 diamond разрешается быстро и компактно", () => {
+    const started = performance.now();
+    const body = parseSpec(diamond(16)).operations[0]!.bodySchema;
+    const elapsed = performance.now() - started;
+    const bytes = JSON.stringify(body).length;
+    expect(bytes).toBeLessThan(50_000);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  test("мемоизация не ломает цикл: маркер остаётся на месте", () => {
+    const recursive = `
+openapi: 3.0.4
+info: { title: Rec, version: "1.0" }
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        left: { $ref: "#/components/schemas/Node" }
+        right: { $ref: "#/components/schemas/Node" }
+paths:
+  /node:
+    post:
+      operationId: MakeNode
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Node" }
+      responses: { "200": { description: ok } }
+`;
+    const props = parseSpec(recursive).operations[0]!.bodySchema?.properties ?? {};
+    expect((props["left"] as Record<string, unknown>)["$circularRef"]).toBe(
+      "#/components/schemas/Node",
+    );
+    expect((props["right"] as Record<string, unknown>)["$circularRef"]).toBe(
+      "#/components/schemas/Node",
+    );
+  });
+
+  test("JSON-вход и эквивалентный YAML дают один specHash", () => {
+    const yaml = `
+openapi: 3.0.4
+info: { title: Same, version: "1.0" }
+servers: [{ url: "http://localhost:1" }]
+paths:
+  /p:
+    get:
+      operationId: GetP
+      responses: { "200": { description: ok } }
+`;
+    const json = JSON.stringify({
+      openapi: "3.0.4",
+      info: { title: "Same", version: "1.0" },
+      servers: [{ url: "http://localhost:1" }],
+      paths: {
+        "/p": { get: { operationId: "GetP", responses: { "200": { description: "ok" } } } },
+      },
+    });
+    expect(parseSpec(json).specHash).toBe(parseSpec(yaml).specHash);
+  });
 });
 
 describe("parseSpec: описание", () => {

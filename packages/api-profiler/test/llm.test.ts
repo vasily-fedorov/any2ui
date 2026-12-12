@@ -106,6 +106,51 @@ describe("createOpenAiLlm", () => {
     expect(llm.usage?.()).toMatchObject({ jsonModeRejected: true, retryUsed: true, requests: 2 });
   });
 
+  test("422 про response_format — тоже повод повторить без него", async () => {
+    const { fetchImpl, calls } = fakeFetch((_call, index) =>
+      index === 0
+        ? { status: 422, body: '{"error":"Unrecognized request argument: response_format"}' }
+        : { body: completion('{"ok":true}') },
+    );
+    const llm = createOpenAiLlm({ ...cfg, fetchImpl });
+    expect(await llm.completeJson<{ ok: boolean }>("s", "u")).toEqual({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(llm.usage?.().jsonModeRejected).toBe(true);
+  });
+
+  test("429 — своя ошибка, без второго запроса и без jsonModeRejected", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      status: 429,
+      body: '{"error":"rate limit exceeded"}',
+    }));
+    const llm = createOpenAiLlm({ ...cfg, fetchImpl });
+
+    await expect(llm.completeJson("s", "u")).rejects.toThrow(/llm 429: .*rate limit/);
+    expect(calls).toHaveLength(1);
+    expect(llm.usage?.()).toMatchObject({ jsonModeRejected: false, retryUsed: false, requests: 1 });
+  });
+
+  test("401 — своя ошибка, а не фантомный отказ json mode", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ status: 401, body: '{"error":"bad key"}' }));
+    const llm = createOpenAiLlm({ ...cfg, fetchImpl });
+
+    await expect(llm.completeJson("s", "u")).rejects.toThrow(/llm 401: .*bad key/);
+    expect(calls).toHaveLength(1);
+    expect(llm.usage?.()).toMatchObject({ jsonModeRejected: false, retryUsed: false });
+  });
+
+  test("400 не про response_format — не маскируется под отказ json mode", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      status: 400,
+      body: '{"error":"context length exceeded"}',
+    }));
+    const llm = createOpenAiLlm({ ...cfg, fetchImpl });
+
+    await expect(llm.completeJson("s", "u")).rejects.toThrow(/context length exceeded/);
+    expect(calls).toHaveLength(1);
+    expect(llm.usage?.().jsonModeRejected).toBe(false);
+  });
+
   test("не-JSON дважды → ошибка с фрагментом ответа", async () => {
     let index = 0;
     const { fetchImpl } = fakeFetch(() => {

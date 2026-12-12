@@ -1,30 +1,15 @@
-import { checkProfileInvariants } from "@a2ui/shared-protocol";
+import { ApiProfileSchema, checkProfileInvariants } from "@a2ui/shared-protocol";
 import type { ApiGroup, ApiProfile, OperationProfile } from "@a2ui/shared-protocol";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { GeneratedProfile } from "./generated-profile";
 import { createOpenAiLlm } from "./llm";
+import { loadSpecText } from "./load-spec";
 import { parseSpec } from "./parse-spec";
 import type { OperationInput } from "./parse-spec";
 import { PASS1_PROMPT_VERSION, pass1 } from "./pass1-cartography";
 import type { Pass1Operations } from "./pass1-cartography";
-import { bunRuntime, runtimeFetch, runtimeProcess } from "./runtime";
-
-/**
- * The generator artifact. Deliberately not an `ApiProfile`: `when`/`not` belong
- * to pass 2, so emitting them here (even empty) would be fabricated data. The
- * invariant gate below reuses the shared checker through a view type.
- */
-export interface GeneratedProfile {
-  version: 1;
-  targetId: string;
-  specHash: string;
-  promptVersion: string;
-  model: string;
-  generatedAt: string;
-  openapi: { title: string; version: string; serverUrl: string | null };
-  groups: ApiGroup[];
-  operations: Pass1Operations;
-}
+import { runtimeProcess } from "./runtime";
 
 interface CliOptions {
   spec: string;
@@ -73,52 +58,14 @@ function parseArgs(argv: string[]): CliOptions {
   };
 }
 
-function isUrl(source: string): boolean {
-  return source.startsWith("http://") || source.startsWith("https://");
-}
-
-/**
- * `--spec` accepts a local path or an http(s) URL: Task 17 profiles a live mock
- * over HTTP, so the CLI cannot be file-only. Failures name the source verbatim.
- */
-async function loadSpecText(source: string): Promise<string> {
-  if (isUrl(source)) {
-    let response;
-    try {
-      response = await runtimeFetch(source);
-    } catch (error) {
-      throw new Error(`failed to fetch spec from ${source}: ${(error as Error).message}`);
-    }
-    if (!response.ok) {
-      throw new Error(`failed to fetch spec from ${source}: HTTP ${response.status}`);
-    }
-    return response.text();
-  }
-
-  // `--cwd packages/api-profiler` makes the package the cwd, but `specs/` lives
-  // at the workspace root. Try as given, then the root; name both on failure.
-  const candidates = [source, `../../${source}`];
-  let lastError: unknown;
-  for (const candidate of candidates) {
-    try {
-      const text = await bunRuntime.file(candidate).text();
-      if (candidate !== source) runtimeProcess.stdout.write(`resolved spec path: ${candidate}\n`);
-      return text;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw new Error(
-    `failed to read spec from ${source}: ${(lastError as Error).message} ` +
-      `(tried ${candidates.join(", ")})`,
-  );
-}
-
 /**
  * `checkProfileInvariants` is typed against the final profile but reads only
  * ids and groups. This view supplies pass-2 placeholders so the CLI reuses the
- * shared gate instead of re-implementing its rules; the view never reaches disk
- * and `when: ""` is intentional — pass 1 has no `when` to report.
+ * shared gate instead of re-implementing its rules. It is validated through
+ * `ApiProfileSchema.parse` so a shared-contract change (a new required field, a
+ * stricter `when`) fails here instead of silently desynchronising; the view
+ * never reaches disk, and `<pass2>` is an intentional visible placeholder since
+ * the schema demands a non-empty `when` that pass 1 has no real value for.
  */
 function invariantView(
   result: { groups: ApiGroup[]; operations: Pass1Operations },
@@ -129,23 +76,24 @@ function invariantView(
   const operations: Record<string, OperationProfile> = {};
   for (const [id, partial] of Object.entries(result.operations)) {
     const input = byId.get(id);
+    if (input === undefined) throw new Error(`invariant view: unknown operation ${id}`);
     const operation: OperationProfile = {
       id,
-      method: input?.method ?? "",
-      path: input?.path ?? "",
+      method: input.method,
+      path: input.path,
       usefulness: partial.usefulness ?? "rare",
       effect: partial.effect ?? "read",
       adminOnly: partial.adminOnly ?? false,
       requires: partial.requires ?? [],
-      when: "",
-      not: "",
+      when: partial.when ?? "<pass2>",
+      not: partial.not ?? "",
       aliases: partial.aliases ?? [],
       intents: partial.intents ?? [],
     };
     if (partial.notes !== undefined) operation.notes = partial.notes;
     operations[id] = operation;
   }
-  return { version: 1, ...envelope, groups: result.groups, operations };
+  return ApiProfileSchema.parse({ version: 1, ...envelope, groups: result.groups, operations });
 }
 
 const USEFULNESS = ["core", "common", "rare", "noise"] as const;

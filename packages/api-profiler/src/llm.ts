@@ -75,9 +75,21 @@ class LlmRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly detail: string,
   ) {
     super(message);
   }
+}
+
+/**
+ * A 4xx only justifies dropping `response_format` when it plausibly *is* about
+ * `response_format`. Any other client error (401, 404, 429, ...) is a real
+ * failure and must surface as itself rather than masquerade as "json mode
+ * rejected" and fire a second doomed request.
+ */
+function isJsonModeRejection(error: LlmRequestError): boolean {
+  if (error.status !== 400 && error.status !== 422) return false;
+  return /response_?format|json_object|json mode/i.test(error.detail);
 }
 
 /**
@@ -129,7 +141,7 @@ export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
 
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 300);
-      throw new LlmRequestError(`llm ${response.status}: ${detail}`, response.status);
+      throw new LlmRequestError(`llm ${response.status}: ${detail}`, response.status, detail);
     }
 
     const payload = JSON.parse(await response.text()) as ChatCompletionResponse;
@@ -158,10 +170,11 @@ export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
       try {
         first = await request(system, user, maxTokens, true);
       } catch (error) {
-        // A gateway that does not know `response_format` answers 4xx and never
-        // returns a payload; anything else (network, non-JSON) gets one retry.
-        if (error instanceof LlmRequestError && error.status < 500) {
+        if (error instanceof LlmRequestError && isJsonModeRejection(error)) {
           usage.jsonModeRejected = true;
+        } else if (error instanceof LlmRequestError) {
+          // Auth, not-found, rate-limit, server fault: this is the real error.
+          throw error;
         }
       }
 

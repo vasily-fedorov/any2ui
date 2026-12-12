@@ -1,4 +1,4 @@
-import { EffectSchema, GroupSchema, UsefulnessSchema } from "@a2ui/shared-protocol";
+import { GroupSchema, OperationProfileSchema } from "@a2ui/shared-protocol";
 import type { ApiGroup, OperationProfile } from "@a2ui/shared-protocol";
 import { z } from "zod";
 import { chunk } from "./chunk";
@@ -6,10 +6,13 @@ import type { Llm } from "./llm";
 import type { OperationInput } from "./parse-spec";
 
 /** Bumped whenever the prompt text changes; part of the profile cache key. */
-export const PASS1_PROMPT_VERSION = "pass1-v1";
+export const PASS1_PROMPT_VERSION = "pass1-v2";
 
 export const PASS1_CHUNK_SIZE = 60;
 export const PASS1_MAX_TOKENS = 24000;
+
+/** Longest `notes` pass 1 accepts; anything longer is truncated, not rejected. */
+export const PASS1_NOTES_LIMIT = 120;
 
 export type Pass1Operations = Record<string, Partial<OperationProfile>>;
 
@@ -20,22 +23,20 @@ export interface Pass1Result {
 
 /**
  * Pass 1 asks for everything except `when`/`not` (those are pass 2's job), so
- * the response is validated against this shape rather than the full
- * `OperationProfileSchema` — which would demand a `when` pass 1 must not
- * invent. `notes` accepts `null` because models express "no note" that way
- * even when told to omit the field; it is normalized to absent below, which
- * loses nothing. Every other field stays strict: a retry is cheap, a silently
- * normalized `aliases` is lost data.
+ * the response type is *derived* from the shared contract rather than copied:
+ * a field added to `OperationProfileSchema` flows through automatically. The
+ * omissions are the pass-2 fields and the spec-derived `method`/`path`, which
+ * the model never sees. `notes` stays tolerant of `null` and overlong text
+ * because models express "no note" that way and padding a sentence is not
+ * worth a retry; `pass1` normalizes `null` to absent and truncates the rest.
  */
-const Pass1OperationSchema = z.object({
-  id: z.string().min(1),
-  usefulness: UsefulnessSchema,
-  effect: EffectSchema,
-  adminOnly: z.boolean(),
-  requires: z.array(z.string()),
-  aliases: z.array(z.string()),
-  intents: z.array(z.string()),
-  notes: z.string().max(200).nullish(),
+const Pass1OperationSchema = OperationProfileSchema.omit({
+  method: true,
+  path: true,
+  when: true,
+  not: true,
+}).extend({
+  notes: z.string().nullish(),
 });
 
 const Pass1ResponseSchema = z.object({
@@ -60,9 +61,10 @@ export const PASS1_SYSTEM_PROMPT = `Ты — картограф HTTP API. На �
 7. requires: права/скоупы, названные в описании. Нет упоминаний — пустой массив.
 8. aliases: 3–5 коротких ключей на русском и английском (по которым пользователь может искать).
 9. intents: 1–3 фразы, как пользователь скажет вслух.
-10. notes: только неочевидное, ≤120 символов. Нечего сказать — не передавай поле.
+10. notes: только неочевидное, ≤120 символов, одна строка. Нечего сказать — не передавай поле.
 11. Поля when и not НЕ заполняй — это следующий проход. Никаких when/not в ответе.
 12. Не выдумывай операции, которых нет во входе, и не переименовывай id.
+13. Поле body: null означает, что у операции нет JSON-тела (или тело не JSON). Не придумывай поля тела.
 
 Формат ответа — только JSON-объект, без markdown:
 {"groups":[{"id":"pets","title":"Питомцы","purpose":"...","operationIds":["..."]}],
@@ -248,7 +250,14 @@ export async function pass1(ops: OperationInput[], llm: Llm): Promise<Pass1Resul
 
     for (const operation of check.response.operations) {
       const { id, notes, ...rest } = operation;
-      operations[id] = notes === null || notes === undefined ? rest : { ...rest, notes };
+      if (notes === null || notes === undefined) {
+        operations[id] = rest;
+      } else {
+        operations[id] = {
+          ...rest,
+          notes: notes.length <= PASS1_NOTES_LIMIT ? notes : `${notes.slice(0, PASS1_NOTES_LIMIT - 1)}…`,
+        };
+      }
     }
 
     for (const group of check.response.groups) {

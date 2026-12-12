@@ -66,49 +66,86 @@ function pointerToSegments(ref: string): string[] {
     .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
 }
 
+interface Resolution {
+  value: unknown;
+  /** No cycle marker was produced anywhere inside this subtree. */
+  clean: boolean;
+}
+
 /**
  * Resolves every local `$ref` (`#/components/...`) in place and depth-first,
  * with a cycle guard so a recursive schema becomes a marker rather than a stack
  * overflow. External refs are rejected by name: silently dropping them would
  * produce a profile that looks complete but is not.
+ *
+ * Resolved targets are memoized per document. Without the cache a shared
+ * subschema re-expands at every use, so a depth-`n` diamond costs `2^n` nodes;
+ * with it the second branch of a diamond is a map hit. Only *cycle-free*
+ * resolutions are cached: a resolution that produced a `$circularRef` depends
+ * on the ancestor stack it was reached through, so it must be re-walked to keep
+ * the marker exactly where it lands today. Callers must not mutate the result —
+ * branches of a diamond share one resolved object.
  */
 function resolveRefs(root: unknown, source: string): unknown {
+  const memo = new Map<string, unknown>();
   const seen = new Set<string>();
 
-  const walk = (node: unknown, at: string): unknown => {
-    if (Array.isArray(node)) return node.map((item, index) => walk(item, `${at}/${index}`));
-    if (!isRecord(node)) return node;
+  const locate = (segments: string[], ref: string, at: string): unknown => {
+    let target: unknown = root;
+    for (const segment of segments) {
+      if (!isRecord(target) && !Array.isArray(target)) {
+        throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
+      }
+      target = (target as Record<string, unknown>)[segment];
+      if (target === undefined) {
+        throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
+      }
+    }
+    return target;
+  };
+
+  const walk = (node: unknown, at: string): Resolution => {
+    if (Array.isArray(node)) {
+      let clean = true;
+      const value = node.map((item, index) => {
+        const resolved = walk(item, `${at}/${index}`);
+        if (!resolved.clean) clean = false;
+        return resolved.value;
+      });
+      return { value, clean };
+    }
+    if (!isRecord(node)) return { value: node, clean: true };
 
     const ref = node["$ref"];
     if (typeof ref === "string") {
       const segments = pointerToSegments(ref);
       const key = segments.join("/");
-      if (seen.has(key)) return { $circularRef: ref };
+      // Cycle check first: a ref that is already an ancestor must stay a marker
+      // even if some earlier, acyclic use of it was memoized.
+      if (seen.has(key)) return { value: { $circularRef: ref }, clean: false };
+
+      const cached = memo.get(ref);
+      if (cached !== undefined) return { value: cached, clean: true };
+
       seen.add(key);
-
-      let target: unknown = root;
-      for (const segment of segments) {
-        if (!isRecord(target) && !Array.isArray(target)) {
-          throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
-        }
-        target = (target as Record<string, unknown>)[segment];
-        if (target === undefined) {
-          throw new SpecError(`unresolved $ref ${ref} at ${at} in ${source}`);
-        }
-      }
-
-      const resolved = walk(target, ref);
+      const resolved = walk(locate(segments, ref, at), ref);
       seen.delete(key);
+      if (resolved.clean) memo.set(ref, resolved.value);
       // Sibling keys of a `$ref` are ignored by OpenAPI 3.0; only keep the target.
       return resolved;
     }
 
+    let clean = true;
     const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(node)) out[key] = walk(value, `${at}/${key}`);
-    return out;
+    for (const [key, value] of Object.entries(node)) {
+      const resolved = walk(value, `${at}/${key}`);
+      if (!resolved.clean) clean = false;
+      out[key] = resolved.value;
+    }
+    return { value: out, clean };
   };
 
-  return walk(root, "#");
+  return walk(root, "#").value;
 }
 
 /** Recursively sorts object keys so equivalent documents hash identically. */
@@ -131,12 +168,38 @@ function synthesizeId(method: string, path: string): string {
   return sanitizeId([method.toLowerCase(), slug].filter((part) => part.length > 0).join("_"));
 }
 
+const MAX_ID_LENGTH = 64;
+
 /** Regex replaces illegal characters and hard-caps at 64; empty input falls back. */
 function sanitizeId(raw: string): string {
   if (ID_PATTERN.test(raw)) return raw;
-  const replaced = raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  const replaced = raw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, MAX_ID_LENGTH);
   const trimmed = replaced.replace(/^_+|_+$/g, "");
   return trimmed.length > 0 ? trimmed : "operation";
+}
+
+/**
+ * Truncates the *base* to make room for the suffix, so `base + "_" + suffix`
+ * stays within the 64-char contract and the disambiguator is never cut off.
+ */
+function withSuffix(base: string, suffix: string): string {
+  const tail = `_${suffix}`;
+  return `${base.slice(0, Math.max(0, MAX_ID_LENGTH - tail.length))}${tail}`;
+}
+
+/**
+ * Picks an unused id: the base itself, then `<base>_<METHOD>`, then a
+ * monotonic `<base>_<n>` counter. The counter guarantees uniqueness; the old
+ * `usedIds.size` fallback could repeat and merely hoped a free id existed.
+ */
+function uniqueId(base: string, method: string, used: Set<string>): string {
+  if (!used.has(base)) return base;
+  const byMethod = withSuffix(base, method.toUpperCase());
+  if (!used.has(byMethod)) return byMethod;
+  for (let counter = 2; ; counter++) {
+    const candidate = withSuffix(base, String(counter));
+    if (!used.has(candidate)) return candidate;
+  }
 }
 
 interface CollectedOperation {
@@ -162,13 +225,7 @@ function collectOperations(
 
       const declared = asString(rawOperation["operationId"]);
       const baseId = declared.length > 0 ? sanitizeId(declared) : synthesizeId(method, path);
-
-      let id = baseId;
-      if (usedIds.has(id)) {
-        // Method suffix, uppercased to match the `method` field the profile carries.
-        const suffixed = `${baseId}_${method.toUpperCase()}`;
-        id = usedIds.has(suffixed) ? `${suffixed}_${usedIds.size}` : suffixed;
-      }
+      const id = uniqueId(baseId, method, usedIds);
       usedIds.add(id);
 
       pathLevelParameters.set(path, asArray(item["parameters"]));
@@ -202,25 +259,56 @@ function toParameters(
   return [...byKey.values()];
 }
 
+// Body media types the profiler can describe as JSON, in precedence order:
+// exact application/json, then a vendor "+json" type, then a wildcard.
+// Matching by predicate matters: a literal "application/*+json" key only matches
+// a spec that writes that string, so a real application/vnd.api+json would lose
+// to an XML entry listed first. Non-JSON bodies (XML, octet-stream, binary)
+// return undefined so the prompt reports "no JSON body" rather than an empty one.
+const JSON_MEDIA_PRECEDENCE: readonly ((mediaType: string) => boolean)[] = [
+  (mediaType) => mediaType === "application/json",
+  (mediaType) => mediaType.endsWith("+json"),
+  (mediaType) => mediaType === "*/*",
+];
+
+/**
+ * Upper bound on nodes copied into one `bodySchema`. Resolution memoizes shared
+ * subschemas, so the resolved graph is linear in the spec, but serializing a
+ * diamond still expands it to `2^depth` nodes. Pass 1 only reads top-level
+ * property names and pass 2 only reads `required`, so nothing real needs the
+ * full expansion: past the budget subtrees become `{ $truncated: true }`.
+ */
+const BODY_SCHEMA_NODE_BUDGET = 800;
+
+function boundedClone(value: unknown, budget: { remaining: number }): unknown {
+  if (budget.remaining <= 0) return { $truncated: true };
+  budget.remaining -= 1;
+  if (Array.isArray(value)) return value.map((item) => boundedClone(item, budget));
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) out[key] = boundedClone(item, budget);
+  return out;
+}
+
 function toBodySchema(rawBody: unknown): OperationInput["bodySchema"] | undefined {
   if (!isRecord(rawBody)) return undefined;
   const content = rawBody["content"];
   if (!isRecord(content)) return undefined;
 
+  const entries = Object.entries(content).filter(
+    (entry): entry is [string, Record<string, unknown>] =>
+      isRecord(entry[1]) && isRecord(entry[1]["schema"]),
+  );
+
+  const normalize = (mediaType: string): string =>
+    mediaType.split(";")[0]!.trim().toLowerCase();
+
   let chosen: Record<string, unknown> | undefined;
-  for (const mediaType of ["application/json", "application/*+json", "*/*"]) {
-    const entry = content[mediaType];
-    if (isRecord(entry) && isRecord(entry["schema"])) {
-      chosen = entry["schema"];
+  for (const matches of JSON_MEDIA_PRECEDENCE) {
+    const entry = entries.find(([mediaType]) => matches(normalize(mediaType)));
+    if (entry !== undefined) {
+      chosen = entry[1]["schema"] as Record<string, unknown>;
       break;
-    }
-  }
-  if (chosen === undefined) {
-    for (const entry of Object.values(content)) {
-      if (isRecord(entry) && isRecord(entry["schema"])) {
-        chosen = entry["schema"];
-        break;
-      }
     }
   }
   if (chosen === undefined) return undefined;
@@ -228,7 +316,12 @@ function toBodySchema(rawBody: unknown): OperationInput["bodySchema"] | undefine
   const required = asArray(chosen["required"]).filter(
     (value): value is string => typeof value === "string",
   );
-  const properties = isRecord(chosen["properties"]) ? chosen["properties"] : {};
+  const properties = isRecord(chosen["properties"])
+    ? (boundedClone(chosen["properties"], { remaining: BODY_SCHEMA_NODE_BUDGET }) as Record<
+        string,
+        unknown
+      >)
+    : {};
   return { required, properties };
 }
 
@@ -267,6 +360,13 @@ export function parseSpec(yamlOrJson: string, baseUrl?: string): ParsedSpec {
   const resolved = resolveRefs(document, "spec");
   if (!isRecord(resolved)) throw new SpecError("spec root is not an object");
 
+  // Hash the *raw* document, not the resolved one. Resolution produces a DAG
+  // whose shared subschemas would expand to `2^depth` nodes when serialized,
+  // so hashing the resolved tree is what made a depth-16 diamond take seconds.
+  // `$ref` strings are part of the raw document, so a referenced-schema change
+  // still changes the hash; only comment/formatting noise is ignored.
+  const specHash = sha256Hex(JSON.stringify(canonicalize(document)));
+
   const rawServers = asArray(resolved["servers"]);
   const servers: Array<{ url: string }> = rawServers
     .filter((entry): entry is Record<string, unknown> => isRecord(entry))
@@ -301,8 +401,6 @@ export function parseSpec(yamlOrJson: string, baseUrl?: string): ParsedSpec {
     const bodySchema = toBodySchema(node["requestBody"]);
     return bodySchema === undefined ? parsed : { ...parsed, bodySchema };
   });
-
-  const specHash = sha256Hex(JSON.stringify(canonicalize(resolved)));
 
   return { spec, operations, specHash };
 }

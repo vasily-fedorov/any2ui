@@ -59,6 +59,10 @@ export function utf8Bytes(input: string): number[] {
 }
 
 export function sha256Hex(input: string): string {
+  // Unlike `node:crypto`/`TextEncoder`, `utf8Bytes` above does not replace lone
+  // surrogates with U+FFFD; it encodes them as raw 3-byte sequences. Divergence
+  // is unreachable through `parseSpec`, because `JSON.stringify` escapes lone
+  // surrogates before this runs, so the algorithm is left as-is.
   const bytes = utf8Bytes(input);
   const bitLength = bytes.length * 8;
 
