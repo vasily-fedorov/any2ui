@@ -9,7 +9,8 @@ import { CATALOG_ID } from "./catalog";
  * The tree demonstrates:
  * - `Text` bound to `{ "@path": "/title" }` (data binding in a text position)
  * - `HelloCard` as a custom component, with `title` bound and `body` bound
- * - `Button` whose `action.event.name` is `ping`, with a bound `userMessage`
+ * - `Button` whose `action.event.name` is `ping`, with its action context
+ *   binding `title` to `{ "@path": "/title" }` (resolved before dispatch)
  * - a `Card` from the basic catalog wrapping the bound `Text`
  */
 export const spikeMessages: ProcessableMessagePayload = [

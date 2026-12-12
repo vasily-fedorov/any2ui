@@ -59,8 +59,7 @@ processor.processMessages(spikeMessages);
 const surface = processor.getSurface("main") as SurfaceModel<ReactCatalogComponent> | undefined;
 check("createSurface made surface 'main'", surface?.id === "main", "surface 'main' missing");
 if (!surface) {
-  console.error("cannot continue without surface 'main'");
-  process.exit(1);
+  throw new Error("cannot continue without surface 'main'");
 }
 
 const resolver = new NodeResolver(surface, surface.defaultCatalog);
@@ -74,9 +73,11 @@ check("root has 4 children", nodes.length === 4, `${nodes.length} children`);
 const byType = (type: string) => nodes.find((node) => node.type === type);
 
 /**
- * The node layer keeps a dynamic value as a `ResolvedBinding { value, path, set }`;
- * the React view layer unwraps it to the bare value (see the "View layer" checks
- * in docs/notes/a2ui-react-spike.md). Both are asserted here.
+ * Only the node layer is asserted here: it keeps a dynamic value as a
+ * `ResolvedBinding { value, path, set }`. The React view layer unwraps that to
+ * the bare value, but that happens only in a browser render, so it is covered
+ * by the browser verification, not by this script (see the two-layer table in
+ * section 6 of docs/notes/a2ui-react-spike.md).
  */
 type Binding = { value?: unknown; path?: string; set?: (next: unknown) => void };
 
@@ -140,7 +141,6 @@ resolver.dispose();
 processor.dispose();
 
 if (failures > 0) {
-  console.error(`\n${failures} check(s) failed`);
-  process.exit(1);
+  throw new Error(`${failures} check(s) failed`);
 }
 console.log("\nAll checks passed.");

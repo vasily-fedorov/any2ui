@@ -6,7 +6,7 @@ all 18 basic components plus a custom `HelloCard`, resolve `{ "@path": ... }`
 bindings, and dispatch a `Button` action into a global handler — all verified in
 a real browser, not just by typecheck.
 
-The brief's API guesses were **wrong in three material ways**, documented below.
+The brief's API guesses were **wrong in four material ways**, documented below.
 Everything a client author needs is in the "Recommendation for Task 12" section.
 
 ---
@@ -137,8 +137,10 @@ surface's protocol version is checked for compatibility.
 `BASIC_COMPONENTS`, `BASIC_FUNCTIONS`, `BASIC_CATALOG_ID` from `@a2ui/web_core`.
 Reality in 0.18.0:
 
-- `@a2ui/web_core` root exports **none** of them. `BASIC_CATALOG_ID` does not
-  exist anywhere in the package.
+- `@a2ui/web_core` root exports **none** of them, and there is no **v1.0**
+  `BASIC_CATALOG_ID`: the only such export is the v0.8 catalog id
+  (`@a2ui/web_core/src/v0_8/basic_catalog/catalog.d.ts`), which is a different
+  catalog and does not apply here.
 - They live in the versioned entry point
   `@a2ui/web_core/catalogs/basic/v1` (`basicCatalog`, `BASIC_COMPONENTS`,
   `BASIC_FUNCTIONS`, though not `BASIC_CATALOG_ID`).
@@ -146,8 +148,9 @@ Reality in 0.18.0:
   `ComponentApi[]`, which drops the `WebComponentImplementation` (`tagName` +
   `element`) that the entries really are, and the renderer needs that to emit
   `<a2ui-basic-text>`. The catalog's map keeps the precise type, so no cast is
-  needed. Using the array forces an `as unknown as ...` assertion, which the
-  task rules forbid.
+  needed. Using the array would require an `as unknown as ...` assertion, which
+  the task rules discourage (they forbid only `as any` / `@ts-ignore` /
+  `@ts-expect-error`).
 
 `basicCatalog.id` is `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`;
 the spike builds a **new** catalog under the brief's `catalogId` instead, so the
@@ -197,8 +200,12 @@ The root component id defaults to `'root'`; a component tree whose top id is not
 `root` renders nothing (`rootId` is not inferred from the payload).
 
 The old `(surfaceId, …)` / provider shape the brief's `<A2uiSurface surfaceId="main" />`
-implies belongs to `@a2ui/react/v0_8` (`A2UIProvider` + `A2UIRenderer`), which is
-the deprecated legacy renderer.
+implies belongs to `@a2ui/react/v0_8` (`A2UIProvider` + `A2UIRenderer`), the
+legacy v0.8 renderer. The package's README documents A2UI v0.8 as deprecated
+for backward compatibility; the installed `v0_8` declarations carry no
+per-symbol `@deprecated` tags. The deprecated markers in the root entry are on
+`ReactComponentImplementation.render` / `ReactRenderProps`, superseded by
+`view({ node, buildChild })`.
 
 ### Markdown
 
@@ -342,13 +349,18 @@ server `:5199` and on `vite preview` of the production build `:5200`):
   `NodeResolver` + `getValue`.
 - `bunx tsc --noEmit` under `strict` with `noUnusedLocals`,
   `noUnusedParameters`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`; zero
-  errors, zero `as any` / `@ts-ignore`.
+  errors, zero `as any` / `@ts-ignore`. Reproduced on a clean copy of the spike
+  (`bun install --frozen-lockfile` with no pre-existing `node_modules`): the
+  script uses no Node globals, so no `@types/node` is needed.
 - `vite build` (259 modules, 3.6 s).
 - The `updateDataModel`-after-mount reactivity, `Slider` number binding,
   `MISSING_DATA_BINDING` warning, `allowedParents` rejection, unknown-type
   placeholder, missing-`catalogId` rejection, and two-surface behavior were
   probed in throwaway Bun scripts (results recorded in section 7); they were not
   browser-driven.
+- The Task 12 snippet in section 9 was pasted into a scratch module and passed
+  `tsc --noEmit`; its re-entry guard was checked by feeding the same list twice,
+  which must not throw.
 
 **Not verified:** Firefox/Safari, SSR, multiple concurrent browsers, the
 production bundle across a CDN, accessibility behavior of the generated hosts.
@@ -364,13 +376,14 @@ on both server and client (it imports `@a2ui/react`, which guards
 ```tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 import {
   Catalog,
   MessageProcessor,
   type ActionPayload,
   type FunctionImplementation,
+  type ProcessableMessage,
   type SurfaceModel,
 } from "@a2ui/web_core";
 import { BASIC_FUNCTIONS, basicCatalog, injectBasicCatalogStyles } from "@a2ui/web_core/catalogs/basic/v1";
@@ -406,11 +419,14 @@ export const appCatalog = new Catalog<ReactCatalogComponent, FunctionImplementat
 
 // --- component ---
 export function A2uiView({ messages, onAction }: {
-  messages: Parameters<MessageProcessor["processMessages"]>[0];
+  messages: readonly ProcessableMessage[];
   onAction: (action: ActionPayload) => void;
 }) {
-  const [processor] = useState(() => new MessageProcessor<ReactCatalogComponent>([appCatalog], onAction));
+  const [processor, setProcessor] = useState(
+    () => new MessageProcessor<ReactCatalogComponent>([appCatalog], onAction),
+  );
   const [surfaces, setSurfaces] = useState<SurfaceModel<ReactCatalogComponent>[]>([]);
+  const applied = useRef<readonly ProcessableMessage[]>([]);
 
   useEffect(() => {
     injectBasicCatalogStyles();
@@ -422,8 +438,26 @@ export function A2uiView({ messages, onAction }: {
   }, [processor]);
 
   useEffect(() => {
-    processor.processMessages(messages);
-  }, [processor, messages]);
+    // processMessages is NOT idempotent: replaying a `createSurface` throws
+    // `A2uiIntegrityError: Surface main already exists.` (verified against
+    // 0.18.0). Apply only messages this processor has not seen, so a re-render
+    // or a fresh array identity never replays the list.
+    const seen = applied.current;
+    const isExtension =
+      messages.length >= seen.length &&
+      seen.every((message, index) => message === messages[index]);
+    if (!isExtension) {
+      // Replaced, not appended: the old surfaces still exist, so replaying
+      // would throw. Hand the whole list to a fresh processor instead.
+      applied.current = [];
+      setProcessor(new MessageProcessor<ReactCatalogComponent>([appCatalog], onAction));
+      return;
+    }
+    const pending = messages.slice(seen.length);
+    if (pending.length === 0) return;
+    processor.processMessages(pending);
+    applied.current = messages;
+  }, [processor, messages, onAction]);
 
   return <>{surfaces.map((surface) => <A2uiSurface key={surface.id} surface={surface} />)}</>;
 }
@@ -443,3 +477,14 @@ Notes for Task 12:
    unknown-component placeholders into errors — recommended for a server that
    generates catalogs.
 7. Streaming: append messages as they arrive; do not recreate the processor.
+   Keep the prefix guard above — `processMessages` is **not** idempotent.
+   Replaying the full list re-sends `createSurface`, which throws
+   `A2uiIntegrityError: Surface main already exists.` The spike itself dodges
+   this only because its effect is keyed on `[processor]` and processes its
+   hardcoded list exactly once; a `messages` prop that changes identity will
+   hit it immediately without the guard.
+8. Treat `messages` as append-only within one conversation. A list that is not
+   an extension of the previous one (a different conversation, or a refetched
+   array of new message objects) restarts the processor in the guard; that is
+   correct but rebuilds the surfaces, so keep message object identities stable
+   while streaming.
