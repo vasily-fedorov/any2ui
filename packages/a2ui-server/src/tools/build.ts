@@ -1,4 +1,4 @@
-import type { ApiProfile, Effect } from "@a2ui/shared-protocol";
+import type { ApiProfile, Effect, OperationProfile } from "@a2ui/shared-protocol";
 import type { OperationDescriptor } from "../openapi/parser";
 import { descriptionFromProfile } from "../openapi/classify";
 
@@ -85,6 +85,48 @@ function paramSchema(schema: unknown): Record<string, unknown> {
 }
 
 /**
+ * Which declaration wins when one parameter name appears in several `in`
+ * locations. OpenAPI permits `id` in path *and* query; emitting both under one
+ * `properties` key would silently keep the last one and could pair the surviving
+ * type with the other declaration's `required`, so the collision is resolved
+ * here instead: the smallest rank supplies the base schema, and a type conflict
+ * widens it rather than picking a side.
+ */
+const PARAM_PRECEDENCE = new Map<string, number>([
+  ["path", 0],
+  ["query", 1],
+  ["cookie", 2],
+]);
+
+function precedenceRank(location: string): number {
+  return PARAM_PRECEDENCE.get(location) ?? PARAM_PRECEDENCE.size;
+}
+
+/** Non-empty `type` string of a schema, if it has one. */
+function schemaType(schema: Record<string, unknown>): string | undefined {
+  return typeof schema["type"] === "string" ? schema["type"] : undefined;
+}
+
+/**
+ * Widens the base schema's `type` to the union of every declared one.
+ *
+ * Types are de-duplicated and sorted so the emitted schema — and therefore the
+ * prompt prefix hash — does not depend on the order the spec listed parameters
+ * in. A schema without a `type` is left alone: there is nothing to widen.
+ */
+function widenType(base: Record<string, unknown>, others: readonly Record<string, unknown>[]): Record<string, unknown> {
+  const baseType = schemaType(base);
+  if (baseType === undefined) return base;
+  const types = new Set<string>([baseType]);
+  for (const other of others) {
+    const otherType = schemaType(other);
+    if (otherType !== undefined) types.add(otherType);
+  }
+  if (types.size === 1) return base;
+  return { ...base, type: [...types].sort() };
+}
+
+/**
  * The JSON Schema the model must satisfy when calling this operation.
  *
  * The four properties are the `ToolArgs` contract in design §6.3:
@@ -103,21 +145,47 @@ function paramSchema(schema: unknown): Record<string, unknown> {
  * operation with no mandatory input carries no dangling empty array.
  */
 export function parametersJsonSchemaFor(operation: OperationDescriptor): Record<string, unknown> {
-  const paramEntries = operation.parameters
-    .filter((parameter) => parameter.in !== "header" && parameter.name.length > 0)
-    .map(
-      (parameter) =>
-        [parameter.name, paramSchema(parameter.schema)] as [string, Record<string, unknown>],
-    );
-  const requiredParams = operation.parameters
-    .filter((parameter) => parameter.in !== "header" && parameter.required)
-    .map((parameter) => parameter.name);
+  const declared = operation.parameters.filter(
+    (parameter) => parameter.in !== "header" && parameter.name.length > 0,
+  );
+
+  // One name, one `properties` entry: the highest-precedence declaration decides
+  // the base schema, equal-ranked duplicates keep the first, and a type conflict
+  // across locations widens instead of silently dropping a declaration.
+  interface ParamSlot {
+    location: string;
+    schema: Record<string, unknown>;
+    others: Record<string, unknown>[];
+  }
+  const slots = new Map<string, ParamSlot>();
+  const requiredParams: string[] = [];
+  const seenRequired = new Set<string>();
+
+  for (const parameter of declared) {
+    const schema = paramSchema(parameter.schema);
+    const slot = slots.get(parameter.name);
+    if (slot === undefined) {
+      slots.set(parameter.name, { location: parameter.in, schema, others: [] });
+    } else if (precedenceRank(parameter.in) < precedenceRank(slot.location)) {
+      slot.others.push(slot.schema);
+      slot.schema = schema;
+      slot.location = parameter.in;
+    } else {
+      slot.others.push(schema);
+    }
+    if (parameter.required && !seenRequired.has(parameter.name)) {
+      seenRequired.add(parameter.name);
+      requiredParams.push(parameter.name);
+    }
+  }
 
   const properties: Record<string, unknown> = {};
-  if (paramEntries.length > 0) {
+  if (slots.size > 0) {
     properties["params"] = {
       type: "object",
-      properties: Object.fromEntries(paramEntries),
+      properties: Object.fromEntries(
+        [...slots].map(([name, slot]) => [name, widenType(slot.schema, slot.others)]),
+      ),
       ...(requiredParams.length > 0 ? { required: requiredParams } : {}),
       additionalProperties: false,
     };
@@ -144,20 +212,50 @@ function orderKey(operation: OperationDescriptor): string {
 }
 
 /**
- * Builds the model-facing tool list from classified business operations.
+ * The profile entry for an operation, or `undefined` when the profile has none.
+ *
+ * `Object.hasOwn` rather than `profile.operations[id]`: an id such as
+ * `constructor` or `toString` would otherwise resolve to an inherited function
+ * and throw when its fields are read. A record parsed from JSON has a normal
+ * prototype, so own-ness is the only correct test here.
+ */
+function profileEntry(
+  profile: ApiProfile | undefined,
+  id: string,
+): OperationProfile | undefined {
+  if (profile === undefined || !Object.hasOwn(profile.operations, id)) return undefined;
+  return profile.operations[id];
+}
+
+/**
+ * Builds the model-facing tool list from operations plus the profile.
  *
  * Filters here as well as in `classifyOperations` on purpose: this function is
  * public and takes a bare descriptor list, so a caller that skipped the
  * classifier must still never hand the model a `noise` or `hidden` operation.
- * Descriptions come from the profile when an entry exists — the profile's
- * `when`/`NOT:`/`notes` is the whole point of profiling, and a spec summary
- * would silently undo it.
+ *
+ * **Pass the same profile you classified with.** When a profile entry exists it
+ * is authoritative for `description`, `effect` and `adminOnly` — the classifier
+ * already applied those to its `business` descriptors, and reading them back from
+ * the descriptor instead would let a profile-declared `delete` reach the model
+ * marked read-only. An operation the profile does not cover falls back to the
+ * descriptor's own `descriptionForLlm`/`effect`/`adminOnly`; a differing or
+ * absent profile is therefore honoured rather than rejected, but a bare
+ * descriptor list built with profile P and read with profile Q yields exactly
+ * the bare-descriptor result for everything Q does not mention.
+ *
+ * The result has a null prototype so an operation id of `__proto__` becomes an
+ * ordinary own key instead of replacing the record's prototype (which would
+ * leave `Object.keys` blind to the tool while property access still found it).
  */
 export function buildTools(
   operations: readonly OperationDescriptor[],
   profile?: ApiProfile,
 ): Record<string, ToolDefinition> {
-  const tools: Record<string, ToolDefinition> = {};
+  const tools: Record<string, ToolDefinition> = Object.create(null) as Record<
+    string,
+    ToolDefinition
+  >;
   const used = new Set<string>();
 
   const sorted = [...operations].sort((a, b) => {
@@ -167,7 +265,7 @@ export function buildTools(
   });
 
   for (const operation of sorted) {
-    const entry = profile?.operations[operation.id];
+    const entry = profileEntry(profile, operation.id);
     if (entry?.hidden === true || entry?.usefulness === "noise") continue;
 
     const name = uniqueName(sanitizeToolName(operation.id), operation.method, used);
@@ -176,6 +274,7 @@ export function buildTools(
     const profiled = entry === undefined ? operation.descriptionForLlm : descriptionFromProfile(entry);
     const description =
       profiled.trim().length > 0 ? profiled : `${operation.method} ${operation.path}`;
+    const effect = entry === undefined ? operation.effect : entry.effect;
 
     tools[name] = {
       name,
@@ -184,9 +283,9 @@ export function buildTools(
       operationId: operation.id,
       method: operation.method,
       path: operation.path,
-      effect: operation.effect,
-      readOnly: operation.effect === "read",
-      adminOnly: operation.adminOnly,
+      effect,
+      readOnly: effect === "read",
+      adminOnly: entry === undefined ? operation.adminOnly : entry.adminOnly,
     };
   }
 

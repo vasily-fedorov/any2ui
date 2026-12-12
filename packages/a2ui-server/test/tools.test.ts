@@ -137,6 +137,31 @@ describe("buildTools descriptions and filters", () => {
     expect(tools["AddPet"]!.effect).toBe("create");
     expect(tools["GetPet"]!.readOnly).toBe(true);
   });
+
+  test("профиль авторитетен для effect/adminOnly даже на голом дескрипторе", () => {
+    const profile = profileWith({
+      Del: { method: "DELETE", effect: "delete", adminOnly: true },
+    });
+    const tools = buildTools([op({ id: "Del", method: "DELETE" })], profile);
+    expect(tools["Del"]!.effect).toBe("delete");
+    expect(tools["Del"]!.readOnly).toBe(false);
+    expect(tools["Del"]!.adminOnly).toBe(true);
+  });
+
+  test("id операции __proto__ становится обычным ключом записи", () => {
+    const tools = buildTools([op({ id: "__proto__" }), op({ id: "plain" })]);
+    expect(Object.keys(tools)).toEqual(["__proto__", "plain"]);
+    expect(Object.keys(tools).filter((name) => name === "__proto__").length).toBe(1);
+    expect(tools["__proto__"]!.operationId).toBe("__proto__");
+    expect(Object.getPrototypeOf(tools)).toBeNull();
+  });
+
+  test("унаследованный ключ профиля не подменяет инструмент", () => {
+    const profile = profileWith({ Plain: {} });
+    const tools = buildTools([op({ id: "toString" })], profile);
+    expect(Object.keys(tools)).toEqual(["toString"]);
+    expect(tools["toString"]!.description).toBe("GET /thing/toString");
+  });
 });
 
 describe("parametersJsonSchemaFor", () => {
@@ -196,6 +221,39 @@ describe("parametersJsonSchemaFor", () => {
     const properties = schema["properties"] as Record<string, unknown>;
     expect(Object.keys(properties).sort()).toEqual(["from", "overrides", "userFields"]);
   });
+
+  test("пустое имя параметра не попадает ни в properties, ни в required", () => {
+    const schema = parametersJsonSchemaFor(
+      op({
+        id: "Broken",
+        parameters: [
+          { name: "", in: "query", required: true, schema: { type: "string" } },
+          { name: "ok", in: "query", required: false, schema: { type: "string" } },
+        ],
+      }),
+    );
+    const params = (schema["properties"] as Record<string, Record<string, unknown>>)["params"]!;
+    expect(Object.keys(params["properties"] as Record<string, unknown>)).toEqual(["ok"]);
+    expect(params["required"]).toBeUndefined();
+  });
+
+  test("одно имя в path и query даёт один тип-объединение, path выигрывает", () => {
+    const schema = parametersJsonSchemaFor(
+      op({
+        id: "GetThing",
+        parameters: [
+          { name: "id", in: "query", required: false, schema: { type: "string" } },
+          { name: "id", in: "path", required: true, schema: { type: "integer" } },
+        ],
+      }),
+    );
+    const params = (schema["properties"] as Record<string, Record<string, unknown>>)["params"]!;
+    expect(Object.keys(params["properties"] as Record<string, unknown>)).toEqual(["id"]);
+    expect((params["properties"] as Record<string, Record<string, unknown>>)["id"]).toEqual({
+      type: ["integer", "string"],
+    });
+    expect(params["required"]).toEqual(["id"]);
+  });
 });
 
 describe("buildTools against the real petstore target", () => {
@@ -234,5 +292,13 @@ describe("buildTools against the real petstore target", () => {
     expect(tools["addPet"]!.readOnly).toBe(false);
     expect(tools["deletePet"]!.effect).toBe("delete");
     expect(tools["findPetsByStatus"]!.readOnly).toBe(true);
+  });
+
+  test("buildTools идемпотентен: голые ops с профилем равны классифицированным", () => {
+    const fromBare = buildTools(operations, profile);
+    expect(Object.keys(fromBare)).toEqual(names);
+    for (const name of names) {
+      expect(fromBare[name]).toEqual(tools[name]!);
+    }
   });
 });

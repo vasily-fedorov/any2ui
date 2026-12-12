@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ProcessSpec } from "@a2ui/shared-protocol";
 import type { ResultDigest } from "../src/dataset/types";
-import { buildPrompt, groupMapFromProfile, renderTurnBlock } from "../src/prompt/blocks";
+import {
+  API_ANALYSIS_UNAVAILABLE,
+  NO_PROCESSES_NOTICE,
+  NO_TOOLS_NOTICE,
+  buildPrompt,
+  groupMapFromProfile,
+  renderTurnBlock,
+} from "../src/prompt/blocks";
 import { stableStringify } from "../src/prompt/serialize";
 import type { ToolDefinition } from "../src/tools/build";
 
@@ -146,12 +153,12 @@ describe("buildPrompt cache stability", () => {
 
   test("без карты групп блок B прямо сообщает об отсутствии анализа", () => {
     const { system } = buildPrompt({ ...baseInput, groupMap: "" });
-    expect(system).toContain("API analysis: unavailable");
+    expect(system).toContain(API_ANALYSIS_UNAVAILABLE);
   });
 
   test("с картой групп строка unavailable отсутствует", () => {
     const { system } = buildPrompt({ ...baseInput });
-    expect(system).not.toContain("API analysis: unavailable");
+    expect(system).not.toContain(API_ANALYSIS_UNAVAILABLE);
   });
 
   test("profile без групп (не наш случай) не выдумывает анализ", () => {
@@ -178,9 +185,67 @@ describe("buildPrompt cache stability", () => {
 
   test("пустой список инструментов и процессов не оставляет пустых секций", () => {
     const { system } = buildPrompt({ ...baseInput, tools: [], processes: [] });
-    expect(system).toContain("No tools are available");
-    expect(system).toContain("No compiled processes");
+    expect(system).toContain(NO_TOOLS_NOTICE);
+    expect(system).toContain(NO_PROCESSES_NOTICE);
     expect(system).not.toMatch(/\n\n\n/);
+  });
+
+  test("смена типа параметра меняет prefixHash, system остаётся тем же", () => {
+    const integerTool: ToolDefinition = {
+      ...toolA,
+      parametersJsonSchema: {
+        type: "object",
+        properties: { params: { type: "object", properties: { petId: { type: "integer" } } } },
+      },
+    };
+    const stringTool: ToolDefinition = {
+      ...integerTool,
+      parametersJsonSchema: {
+        type: "object",
+        properties: { params: { type: "object", properties: { petId: { type: "string" } } } },
+      },
+    };
+    const a = buildPrompt({ ...baseInput, tools: [integerTool] });
+    const b = buildPrompt({ ...baseInput, tools: [stringTool] });
+    expect(a.system).toBe(b.system);
+    expect(a.prefixHash).not.toBe(b.prefixHash);
+  });
+
+  test("добавление параметра меняет prefixHash при том же system", () => {
+    const oneParam: ToolDefinition = {
+      ...toolA,
+      parametersJsonSchema: {
+        type: "object",
+        properties: { params: { type: "object", properties: { petId: { type: "integer" } } } },
+      },
+    };
+    const twoParams: ToolDefinition = {
+      ...oneParam,
+      parametersJsonSchema: {
+        type: "object",
+        properties: {
+          params: {
+            type: "object",
+            properties: { petId: { type: "integer" }, status: { type: "string" } },
+          },
+        },
+      },
+    };
+    const a = buildPrompt({ ...baseInput, tools: [oneParam] });
+    const b = buildPrompt({ ...baseInput, tools: [twoParams] });
+    expect(a.system).toBe(b.system);
+    expect(a.prefixHash).not.toBe(b.prefixHash);
+  });
+
+  test("смена when в описании и удаление инструмента меняют prefixHash", () => {
+    const before = buildPrompt({ ...baseInput, tools: [toolA, toolB] });
+    const reworded = buildPrompt({
+      ...baseInput,
+      tools: [{ ...toolA, description: "different prose" }, toolB],
+    });
+    const removed = buildPrompt({ ...baseInput, tools: [toolA] });
+    expect(before.prefixHash).not.toBe(reworded.prefixHash);
+    expect(before.prefixHash).not.toBe(removed.prefixHash);
   });
 });
 
@@ -200,9 +265,9 @@ describe("renderTurnBlock", () => {
 
   test("строка дайджеста содержит ref, operationId и count", () => {
     const text = renderTurnBlock([digest], null);
-    expect(text).toContain("pets:1");
-    expect(text).toContain("findPetsByStatus");
-    expect(text).toContain("count 5");
-    expect(text).toContain("id, name");
+    expect(text).toContain(digest.ref);
+    expect(text).toContain(digest.operationId);
+    expect(text).toContain(`count ${digest.count}`);
+    expect(text).toContain(digest.fields.join(", "));
   });
 });

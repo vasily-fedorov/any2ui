@@ -22,12 +22,26 @@ import { stableStringify } from "./serialize";
  * a cache hit, and one changed byte above the volatile part drops the cache to
  * zero.
  *
+ * `prefixHash` covers A, B *and* the tool JSON Schemas: the provider caches the
+ * tool definitions alongside the message text, and the schemas are not rendered
+ * into `system`, so the hash input is the canonical payload rather than the
+ * prompt string.
+ *
  * Sorting, not caller order, decides every list here: two builds of the same
  * config must serialize identically or the cache misses for no reason.
  */
 
 /** Stable section separator. Explicit rather than incidental blank lines. */
 const SEP = "\n\n";
+
+/** Block B `GROUPS` body when no profile group map was supplied. */
+export const API_ANALYSIS_UNAVAILABLE = "API analysis: unavailable";
+
+/** Block B `TOOLS` body when the tool list is empty. */
+export const NO_TOOLS_NOTICE = "No tools are available for this target.";
+
+/** Block B `PROCESSES` body when no compiled `ProcessSpec` was supplied. */
+export const NO_PROCESSES_NOTICE = "No compiled processes for this target.";
 
 export interface BuildPromptInput {
   /** Compact component description from `render/catalog.ts` (Task 8). */
@@ -46,7 +60,13 @@ export interface BuildPromptInput {
 export interface BuildPromptResult {
   /** A+B+C. Identical for every turn that does not change config or session. */
   system: string;
-  /** `sha256(stableStringify({ A, B }))` — the prefix-cache key. */
+  /**
+   * The prefix-cache key: `sha256(stableStringify({ a, b, toolSchemas }))`.
+   * Covers the whole provider-visible cached prefix — the A and B text plus every
+   * tool's JSON Schema, which travels out-of-band in `parametersJsonSchema` and
+   * is not rendered into `system`. Hashing A+B alone would report a hit while a
+   * schema change had invalidated the provider's cache.
+   */
   prefixHash: string;
   /** Block D: volatile turn data, to be sent as the `user` role. */
   turn: string;
@@ -141,11 +161,16 @@ function renderProcess(process: ProcessSpec): string {
   return lines.join("\n");
 }
 
-function sectionBlocksB(input: BuildPromptInput): { heading: string; body: string } {
-  const tools = [...input.tools].sort((a, b) => {
+/** Tools in the order block B renders them; the hash payload uses the same order. */
+function sortedTools(tools: readonly ToolDefinition[]): ToolDefinition[] {
+  return [...tools].sort((a, b) => {
     if (a.name !== b.name) return a.name < b.name ? -1 : 1;
     return a.operationId < b.operationId ? -1 : a.operationId > b.operationId ? 1 : 0;
   });
+}
+
+function sectionBlocksB(input: BuildPromptInput): { heading: string; body: string } {
+  const tools = sortedTools(input.tools);
   const processes = [...input.processes].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
@@ -153,7 +178,7 @@ function sectionBlocksB(input: BuildPromptInput): { heading: string; body: strin
   const toolBlock =
     tools.length > 0
       ? ["### TOOLS", ...tools.map(renderTool)].join(SEP)
-      : ["### TOOLS", "No tools are available for this target."].join(SEP);
+      : ["### TOOLS", NO_TOOLS_NOTICE].join(SEP);
 
   // An empty group map is not "no groups": it means no profile was loaded, and
   // the model must know its descriptions are raw spec summaries. Saying so is
@@ -161,12 +186,12 @@ function sectionBlocksB(input: BuildPromptInput): { heading: string; body: strin
   const groupBlock =
     input.groupMap.trim().length > 0
       ? ["### GROUPS", input.groupMap.trim()].join(SEP)
-      : ["### GROUPS", "API analysis: unavailable"].join(SEP);
+      : ["### GROUPS", API_ANALYSIS_UNAVAILABLE].join(SEP);
 
   const processBlock =
     processes.length > 0
       ? ["### PROCESSES", ...processes.map(renderProcess)].join(SEP)
-      : ["### PROCESSES", "No compiled processes for this target."].join(SEP);
+      : ["### PROCESSES", NO_PROCESSES_NOTICE].join(SEP);
 
   return {
     heading: "## BLOCK B — TARGET CONFIGURATION",
@@ -234,15 +259,24 @@ export function renderTurnBlock(digests: readonly ResultDigest[], hint: string |
  * carries the volatile data. A caller that puts `turn` into the system message
  * defeats the cache — the exported doc comment says so at the one place a caller
  * reads before wiring this up.
+ *
+ * The hash input is a separate canonical payload, not `system`: the provider
+ * caches the message text *and* the tool definitions, and the JSON Schemas are
+ * never rendered into `system` (they would bloat the prose). Hashing text alone
+ * would miss a schema-only change and report a false hit.
  */
 export function buildPrompt(input: BuildPromptInput): BuildPromptResult {
   const a = block("A", sectionBlocksA(input.catalogSummary));
   const b = block("B", sectionBlocksB(input));
   const c = block("C", sectionBlocksC(input.goal, input.facts));
+  const toolSchemas = sortedTools(input.tools).map((tool) => ({
+    name: tool.name,
+    parametersJsonSchema: tool.parametersJsonSchema,
+  }));
 
   return {
     system: [a, b, c].join(SEP),
-    prefixHash: sha256Hex(stableStringify({ A: a, B: b })),
+    prefixHash: sha256Hex(stableStringify({ a, b, toolSchemas })),
     turn: renderTurnBlock(input.digests, input.hint),
   };
 }

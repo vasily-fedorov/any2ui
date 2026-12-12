@@ -23,7 +23,14 @@ export { loadProfile } from "./profile/load";
 export type { LoadProfileOptions, Logger } from "./profile/load";
 export { buildTools, parametersJsonSchemaFor, sanitizeToolName } from "./tools/build";
 export type { ToolDefinition } from "./tools/build";
-export { buildPrompt, groupMapFromProfile, renderTurnBlock } from "./prompt/blocks";
+export {
+  API_ANALYSIS_UNAVAILABLE,
+  NO_PROCESSES_NOTICE,
+  NO_TOOLS_NOTICE,
+  buildPrompt,
+  groupMapFromProfile,
+  renderTurnBlock,
+} from "./prompt/blocks";
 export type { BuildPromptInput, BuildPromptResult } from "./prompt/blocks";
 export { stableStringify } from "./prompt/serialize";
 export type { ResultDigest } from "./dataset/types";
