@@ -1,0 +1,493 @@
+{
+  "version": 1,
+  "targetId": "petstore",
+  "specHash": "251d77a85c3e0418e851fb209dabf2e502746ffc7814b609f940942608f487ed",
+  "promptVersion": "pass1-v2",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-12T18:37:53.763Z",
+  "groups": [
+    {
+      "id": "pets",
+      "title": "Питомцы",
+      "purpose": "Операции с питомцами: создание, поиск, обновление, удаление и загрузка изображений.",
+      "operationIds": [
+        "addPet",
+        "deletePet",
+        "findPetsByStatus",
+        "findPetsByTags",
+        "getPetById",
+        "updatePet",
+        "updatePetWithForm",
+        "uploadFile"
+      ]
+    },
+    {
+      "id": "store",
+      "title": "Магазин",
+      "purpose": "Заказы и инвентарь зоомагазина.",
+      "operationIds": [
+        "deleteOrder",
+        "getInventory",
+        "getOrderById",
+        "placeOrder"
+      ]
+    },
+    {
+      "id": "users",
+      "title": "Пользователи",
+      "purpose": "Пользователи и сессии: создание, вход, профиль, обновление и удаление.",
+      "operationIds": [
+        "createUser",
+        "createUsersWithListInput",
+        "deleteUser",
+        "getUserByName",
+        "loginUser",
+        "logoutUser",
+        "updateUser"
+      ]
+    }
+  ],
+  "operations": {
+    "addPet": {
+      "id": "addPet",
+      "method": "POST",
+      "path": "/pet",
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Добавить нового питомца в магазин",
+      "not": "НЕ обновляет; updatePet меняет уже существующего питомца по id",
+      "aliases": [
+        "добавить питомца",
+        "создать питомца",
+        "add pet",
+        "create pet",
+        "новый питомец"
+      ],
+      "intents": [
+        "Добавь нового питомца в магазин",
+        "Создать питомца"
+      ],
+      "notes": "Требует name и photoUrls."
+    },
+    "createUser": {
+      "id": "createUser",
+      "method": "POST",
+      "path": "/user",
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "when": "Создать одного нового пользователя",
+      "not": "НЕ список; createUsersWithListInput создаёт сразу массив пользователей",
+      "aliases": [
+        "создать пользователя",
+        "добавить пользователя",
+        "create user",
+        "add user",
+        "новый пользователь"
+      ],
+      "intents": [
+        "Создай пользователя",
+        "Добавить нового пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    },
+    "createUsersWithListInput": {
+      "id": "createUsersWithListInput",
+      "method": "POST",
+      "path": "/user/createWithList",
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Создать сразу несколько пользователей из массива",
+      "not": "НЕ один; createUser создаёт одного пользователя",
+      "aliases": [
+        "создать список пользователей",
+        "массовое создание пользователей",
+        "create users list",
+        "bulk create users",
+        "список пользователей"
+      ],
+      "intents": [
+        "Создай несколько пользователей из списка",
+        "Добавить пользователей массивом"
+      ],
+      "notes": "Тело — массив пользователей."
+    },
+    "deleteOrder": {
+      "id": "deleteOrder",
+      "method": "DELETE",
+      "path": "/store/order/{orderId}",
+      "usefulness": "rare",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Удалить заказ на покупку по идентификатору",
+      "not": "НЕ питомца; deletePet удаляет питомца по petId",
+      "aliases": [
+        "удалить заказ",
+        "удаление заказа",
+        "delete order",
+        "remove order",
+        "отменить заказ"
+      ],
+      "intents": [
+        "Удали заказ по id",
+        "Удалить покупку из магазина"
+      ],
+      "notes": "Валидны целые id < 1000."
+    },
+    "deletePet": {
+      "id": "deletePet",
+      "method": "DELETE",
+      "path": "/pet/{petId}",
+      "usefulness": "common",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Удалить питомца по его id",
+      "not": "НЕ заказ; deleteOrder удаляет заказ по orderId",
+      "aliases": [
+        "удалить питомца",
+        "удаление питомца",
+        "delete pet",
+        "remove pet",
+        "убрать питомца"
+      ],
+      "intents": [
+        "Удали питомца по id",
+        "Удалить питомца из магазина"
+      ],
+      "notes": "Можно передать api_key в заголовке."
+    },
+    "deleteUser": {
+      "id": "deleteUser",
+      "method": "DELETE",
+      "path": "/user/{username}",
+      "usefulness": "common",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "when": "Удалить пользователя по имени",
+      "not": "НЕ выход из сессии; logoutUser не удаляет аккаунт",
+      "aliases": [
+        "удалить пользователя",
+        "удаление пользователя",
+        "delete user",
+        "remove user",
+        "убрать пользователя"
+      ],
+      "intents": [
+        "Удали пользователя",
+        "Удалить профиль пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    },
+    "findPetsByStatus": {
+      "id": "findPetsByStatus",
+      "method": "GET",
+      "path": "/pet/findByStatus",
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Найти питомцев по статусу (available, pending, sold)",
+      "not": "НЕ по id; getPetById возвращает одного питомца",
+      "aliases": [
+        "найти питомцев по статусу",
+        "питомцы по статусу",
+        "find pets by status",
+        "pet status",
+        "статус питомца"
+      ],
+      "intents": [
+        "Найди питомцев со статусом available",
+        "Покажи питомцев по статусу"
+      ],
+      "notes": "Несколько статусов передаются через запятую."
+    },
+    "findPetsByTags": {
+      "id": "findPetsByTags",
+      "method": "GET",
+      "path": "/pet/findByTags",
+      "usefulness": "rare",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Найти питомцев по тегам",
+      "not": "НЕ по статусу; findPetsByStatus фильтрует по status",
+      "aliases": [
+        "найти питомцев по тегам",
+        "питомцы по тегам",
+        "find pets by tags",
+        "pet tags",
+        "теги питомцев"
+      ],
+      "intents": [
+        "Найди питомцев с тегами tag1, tag2",
+        "Покажи питомцев по тегам"
+      ],
+      "notes": "Несколько тегов передаются через запятую."
+    },
+    "getInventory": {
+      "id": "getInventory",
+      "method": "GET",
+      "path": "/store/inventory",
+      "usefulness": "rare",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Получить сводку остатков питомцев по статусам",
+      "not": "НЕ список питомцев; findPetsByStatus возвращает самих питомцев",
+      "aliases": [
+        "инвентарь магазина",
+        "остатки по статусам",
+        "store inventory",
+        "inventory status",
+        "склад"
+      ],
+      "intents": [
+        "Покажи остатки питомцев по статусам",
+        "Получить инвентарь магазина"
+      ],
+      "notes": "Возвращает map статусов и количеств."
+    },
+    "getOrderById": {
+      "id": "getOrderById",
+      "method": "GET",
+      "path": "/store/order/{orderId}",
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Получить заказ на покупку по идентификатору",
+      "not": "НЕ сводка; getInventory считает количества по статусам",
+      "aliases": [
+        "получить заказ по id",
+        "заказ по id",
+        "get order by id",
+        "order details",
+        "статус заказа"
+      ],
+      "intents": [
+        "Покажи заказ по идентификатору",
+        "Найди заказ по id"
+      ],
+      "notes": "Валидны целые id <=5 или >10."
+    },
+    "getPetById": {
+      "id": "getPetById",
+      "method": "GET",
+      "path": "/pet/{petId}",
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Получить одного питомца по id",
+      "not": "НЕ поиск списка; findPetsByStatus фильтрует по статусу",
+      "aliases": [
+        "получить питомца по id",
+        "питомец по id",
+        "get pet by id",
+        "pet details",
+        "карточка питомца"
+      ],
+      "intents": [
+        "Покажи питомца по идентификатору",
+        "Найди питомца по id"
+      ]
+    },
+    "getUserByName": {
+      "id": "getUserByName",
+      "method": "GET",
+      "path": "/user/{username}",
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Получить данные пользователя по имени",
+      "not": "НЕ заказ; getOrderById ищет заказ по orderId",
+      "aliases": [
+        "получить пользователя",
+        "пользователь по имени",
+        "get user by name",
+        "user details",
+        "профиль пользователя"
+      ],
+      "intents": [
+        "Покажи пользователя по username",
+        "Найди профиль пользователя"
+      ]
+    },
+    "loginUser": {
+      "id": "loginUser",
+      "method": "GET",
+      "path": "/user/login",
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Войти в систему под пользователем",
+      "not": "НЕ регистрация; createUser создаёт нового пользователя",
+      "aliases": [
+        "войти",
+        "логин",
+        "login user",
+        "sign in",
+        "авторизация"
+      ],
+      "intents": [
+        "Войди в систему",
+        "Авторизоваться по логину и паролю"
+      ],
+      "notes": "Возвращает сессию/токен; параметры username и password."
+    },
+    "logoutUser": {
+      "id": "logoutUser",
+      "method": "GET",
+      "path": "/user/logout",
+      "usefulness": "noise",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Выйти из текущей сессии пользователя",
+      "not": "НЕ удаление аккаунта; deleteUser удаляет пользователя по username",
+      "aliases": [
+        "выйти",
+        "логаут",
+        "logout user",
+        "sign out",
+        "завершить сессию"
+      ],
+      "intents": [
+        "Выйди из системы",
+        "Завершить сессию"
+      ],
+      "notes": "Завершает текущую сессию."
+    },
+    "placeOrder": {
+      "id": "placeOrder",
+      "method": "POST",
+      "path": "/store/order",
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Оформить новый заказ на питомца",
+      "not": "НЕ удаление; deleteOrder удаляет заказ по orderId",
+      "aliases": [
+        "разместить заказ",
+        "оформить заказ",
+        "place order",
+        "create order",
+        "заказ питомца"
+      ],
+      "intents": [
+        "Оформи заказ на питомца",
+        "Создать заказ в магазине"
+      ],
+      "notes": "Тело заказа может содержать petId, quantity, status."
+    },
+    "updatePet": {
+      "id": "updatePet",
+      "method": "PUT",
+      "path": "/pet",
+      "usefulness": "core",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Обновить существующего питомца целиком по body",
+      "not": "НЕ создание; addPet добавляет нового питомца",
+      "aliases": [
+        "обновить питомца",
+        "редактировать питомца",
+        "update pet",
+        "edit pet",
+        "питомец"
+      ],
+      "intents": [
+        "Обнови данные питомца",
+        "Изменить информацию о питомце"
+      ],
+      "notes": "Требует name и photoUrls в теле."
+    },
+    "updatePetWithForm": {
+      "id": "updatePetWithForm",
+      "method": "POST",
+      "path": "/pet/{petId}",
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Обновить поля питомца через form-данные",
+      "not": "НЕ полная замена; updatePet шлёт тело целиком по /pet",
+      "aliases": [
+        "обновить питомца формой",
+        "изменить питомца form-data",
+        "update pet with form",
+        "pet form update",
+        "форма питомца"
+      ],
+      "intents": [
+        "Обнови питомца через форму",
+        "Изменить имя и статус питомца"
+      ],
+      "notes": "Использует form-data, не JSON."
+    },
+    "updateUser": {
+      "id": "updateUser",
+      "method": "PUT",
+      "path": "/user/{username}",
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "when": "Обновить данные существующего пользователя",
+      "not": "НЕ создание; createUser добавляет нового пользователя",
+      "aliases": [
+        "обновить пользователя",
+        "редактировать пользователя",
+        "update user",
+        "edit user",
+        "изменить профиль"
+      ],
+      "intents": [
+        "Обнови данные пользователя",
+        "Изменить профиль пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    },
+    "uploadFile": {
+      "id": "uploadFile",
+      "method": "POST",
+      "path": "/pet/{petId}/uploadImage",
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Загрузить изображение для питомца по его id",
+      "not": "НЕ правка полей; updatePetWithForm меняет данные питомца",
+      "aliases": [
+        "загрузить фото питомца",
+        "загрузить изображение",
+        "upload pet image",
+        "pet photo upload",
+        "фото питомца"
+      ],
+      "intents": [
+        "Загрузи изображение для питомца",
+        "Добавь фото питомца"
+      ],
+      "notes": "Принимает изображение и additionalMetadata."
+    }
+  }
+}

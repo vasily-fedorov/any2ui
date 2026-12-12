@@ -1,0 +1,403 @@
+{
+  "version": 1,
+  "targetId": "petstore",
+  "specHash": "251d77a85c3e0418e851fb209dabf2e502746ffc7814b609f940942608f487ed",
+  "promptVersion": "pass1-v2",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-12T18:37:53.763Z",
+  "openapi": {
+    "title": "Swagger Petstore - OpenAPI 3.0",
+    "version": "1.0.30-SNAPSHOT",
+    "serverUrl": "https://petstore3.swagger.io/api/v3"
+  },
+  "groups": [
+    {
+      "id": "pets",
+      "title": "Питомцы",
+      "purpose": "Операции с питомцами: создание, поиск, обновление, удаление и загрузка изображений.",
+      "operationIds": [
+        "addPet",
+        "deletePet",
+        "findPetsByStatus",
+        "findPetsByTags",
+        "getPetById",
+        "updatePet",
+        "updatePetWithForm",
+        "uploadFile"
+      ]
+    },
+    {
+      "id": "store",
+      "title": "Магазин",
+      "purpose": "Заказы и инвентарь зоомагазина.",
+      "operationIds": [
+        "deleteOrder",
+        "getInventory",
+        "getOrderById",
+        "placeOrder"
+      ]
+    },
+    {
+      "id": "users",
+      "title": "Пользователи",
+      "purpose": "Пользователи и сессии: создание, вход, профиль, обновление и удаление.",
+      "operationIds": [
+        "createUser",
+        "createUsersWithListInput",
+        "deleteUser",
+        "getUserByName",
+        "loginUser",
+        "logoutUser",
+        "updateUser"
+      ]
+    }
+  ],
+  "operations": {
+    "updatePet": {
+      "usefulness": "core",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "обновить питомца",
+        "редактировать питомца",
+        "update pet",
+        "edit pet",
+        "питомец"
+      ],
+      "intents": [
+        "Обнови данные питомца",
+        "Изменить информацию о питомце"
+      ],
+      "notes": "Требует name и photoUrls в теле."
+    },
+    "addPet": {
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "добавить питомца",
+        "создать питомца",
+        "add pet",
+        "create pet",
+        "новый питомец"
+      ],
+      "intents": [
+        "Добавь нового питомца в магазин",
+        "Создать питомца"
+      ],
+      "notes": "Требует name и photoUrls."
+    },
+    "findPetsByStatus": {
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "найти питомцев по статусу",
+        "питомцы по статусу",
+        "find pets by status",
+        "pet status",
+        "статус питомца"
+      ],
+      "intents": [
+        "Найди питомцев со статусом available",
+        "Покажи питомцев по статусу"
+      ],
+      "notes": "Несколько статусов передаются через запятую."
+    },
+    "findPetsByTags": {
+      "usefulness": "rare",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "найти питомцев по тегам",
+        "питомцы по тегам",
+        "find pets by tags",
+        "pet tags",
+        "теги питомцев"
+      ],
+      "intents": [
+        "Найди питомцев с тегами tag1, tag2",
+        "Покажи питомцев по тегам"
+      ],
+      "notes": "Несколько тегов передаются через запятую."
+    },
+    "getPetById": {
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "получить питомца по id",
+        "питомец по id",
+        "get pet by id",
+        "pet details",
+        "карточка питомца"
+      ],
+      "intents": [
+        "Покажи питомца по идентификатору",
+        "Найди питомца по id"
+      ]
+    },
+    "updatePetWithForm": {
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "обновить питомца формой",
+        "изменить питомца form-data",
+        "update pet with form",
+        "pet form update",
+        "форма питомца"
+      ],
+      "intents": [
+        "Обнови питомца через форму",
+        "Изменить имя и статус питомца"
+      ],
+      "notes": "Использует form-data, не JSON."
+    },
+    "deletePet": {
+      "usefulness": "common",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "удалить питомца",
+        "удаление питомца",
+        "delete pet",
+        "remove pet",
+        "убрать питомца"
+      ],
+      "intents": [
+        "Удали питомца по id",
+        "Удалить питомца из магазина"
+      ],
+      "notes": "Можно передать api_key в заголовке."
+    },
+    "uploadFile": {
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "загрузить фото питомца",
+        "загрузить изображение",
+        "upload pet image",
+        "pet photo upload",
+        "фото питомца"
+      ],
+      "intents": [
+        "Загрузи изображение для питомца",
+        "Добавь фото питомца"
+      ],
+      "notes": "Принимает изображение и additionalMetadata."
+    },
+    "getInventory": {
+      "usefulness": "rare",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "инвентарь магазина",
+        "остатки по статусам",
+        "store inventory",
+        "inventory status",
+        "склад"
+      ],
+      "intents": [
+        "Покажи остатки питомцев по статусам",
+        "Получить инвентарь магазина"
+      ],
+      "notes": "Возвращает map статусов и количеств."
+    },
+    "placeOrder": {
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "разместить заказ",
+        "оформить заказ",
+        "place order",
+        "create order",
+        "заказ питомца"
+      ],
+      "intents": [
+        "Оформи заказ на питомца",
+        "Создать заказ в магазине"
+      ],
+      "notes": "Тело заказа может содержать petId, quantity, status."
+    },
+    "getOrderById": {
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "получить заказ по id",
+        "заказ по id",
+        "get order by id",
+        "order details",
+        "статус заказа"
+      ],
+      "intents": [
+        "Покажи заказ по идентификатору",
+        "Найди заказ по id"
+      ],
+      "notes": "Валидны целые id <=5 или >10."
+    },
+    "deleteOrder": {
+      "usefulness": "rare",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "удалить заказ",
+        "удаление заказа",
+        "delete order",
+        "remove order",
+        "отменить заказ"
+      ],
+      "intents": [
+        "Удали заказ по id",
+        "Удалить покупку из магазина"
+      ],
+      "notes": "Валидны целые id < 1000."
+    },
+    "createUser": {
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "aliases": [
+        "создать пользователя",
+        "добавить пользователя",
+        "create user",
+        "add user",
+        "новый пользователь"
+      ],
+      "intents": [
+        "Создай пользователя",
+        "Добавить нового пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    },
+    "createUsersWithListInput": {
+      "usefulness": "common",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "создать список пользователей",
+        "массовое создание пользователей",
+        "create users list",
+        "bulk create users",
+        "список пользователей"
+      ],
+      "intents": [
+        "Создай несколько пользователей из списка",
+        "Добавить пользователей массивом"
+      ],
+      "notes": "Тело — массив пользователей."
+    },
+    "loginUser": {
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "войти",
+        "логин",
+        "login user",
+        "sign in",
+        "авторизация"
+      ],
+      "intents": [
+        "Войди в систему",
+        "Авторизоваться по логину и паролю"
+      ],
+      "notes": "Возвращает сессию/токен; параметры username и password."
+    },
+    "logoutUser": {
+      "usefulness": "noise",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "выйти",
+        "логаут",
+        "logout user",
+        "sign out",
+        "завершить сессию"
+      ],
+      "intents": [
+        "Выйди из системы",
+        "Завершить сессию"
+      ],
+      "notes": "Завершает текущую сессию."
+    },
+    "getUserByName": {
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "получить пользователя",
+        "пользователь по имени",
+        "get user by name",
+        "user details",
+        "профиль пользователя"
+      ],
+      "intents": [
+        "Покажи пользователя по username",
+        "Найди профиль пользователя"
+      ]
+    },
+    "updateUser": {
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "aliases": [
+        "обновить пользователя",
+        "редактировать пользователя",
+        "update user",
+        "edit user",
+        "изменить профиль"
+      ],
+      "intents": [
+        "Обнови данные пользователя",
+        "Изменить профиль пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    },
+    "deleteUser": {
+      "usefulness": "common",
+      "effect": "delete",
+      "adminOnly": false,
+      "requires": [
+        "logged_in"
+      ],
+      "aliases": [
+        "удалить пользователя",
+        "удаление пользователя",
+        "delete user",
+        "remove user",
+        "убрать пользователя"
+      ],
+      "intents": [
+        "Удали пользователя",
+        "Удалить профиль пользователя"
+      ],
+      "notes": "Доступно только залогиненному пользователю."
+    }
+  }
+}

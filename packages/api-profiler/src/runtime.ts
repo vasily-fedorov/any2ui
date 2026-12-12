@@ -63,6 +63,7 @@ export function runtimeClearTimeout(handle: TimerHandleLike): void {
 export interface ProcessLike {
   argv: string[];
   env: Record<string, string | undefined>;
+  cwd(): string;
   exit(code?: number): never;
   stdout: { write(chunk: string): boolean };
   stderr: { write(chunk: string): boolean };

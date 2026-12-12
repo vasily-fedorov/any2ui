@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "targetId": "petstore",
+  "specHash": "251d77a85c3e0418e851fb209dabf2e502746ffc7814b609f940942608f487ed",
+  "promptVersion": "pass2-v1",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-12T18:37:59.508Z",
+  "operations": {
+    "addPet": {
+      "when": "Добавить нового питомца в магазин",
+      "not": "НЕ обновляет; updatePet меняет уже существующего питомца по id"
+    },
+    "createUser": {
+      "when": "Создать одного нового пользователя",
+      "not": "НЕ список; createUsersWithListInput создаёт сразу массив пользователей"
+    },
+    "createUsersWithListInput": {
+      "when": "Создать сразу несколько пользователей из массива",
+      "not": "НЕ один; createUser создаёт одного пользователя"
+    },
+    "deleteOrder": {
+      "when": "Удалить заказ на покупку по идентификатору",
+      "not": "НЕ питомца; deletePet удаляет питомца по petId"
+    },
+    "deletePet": {
+      "when": "Удалить питомца по его id",
+      "not": "НЕ заказ; deleteOrder удаляет заказ по orderId"
+    },
+    "deleteUser": {
+      "when": "Удалить пользователя по имени",
+      "not": "НЕ выход из сессии; logoutUser не удаляет аккаунт"
+    },
+    "findPetsByStatus": {
+      "when": "Найти питомцев по статусу (available, pending, sold)",
+      "not": "НЕ по id; getPetById возвращает одного питомца"
+    },
+    "findPetsByTags": {
+      "when": "Найти питомцев по тегам",
+      "not": "НЕ по статусу; findPetsByStatus фильтрует по status"
+    },
+    "getInventory": {
+      "when": "Получить сводку остатков питомцев по статусам",
+      "not": "НЕ список питомцев; findPetsByStatus возвращает самих питомцев"
+    },
+    "getOrderById": {
+      "when": "Получить заказ на покупку по идентификатору",
+      "not": "НЕ сводка; getInventory считает количества по статусам"
+    },
+    "getPetById": {
+      "when": "Получить одного питомца по id",
+      "not": "НЕ поиск списка; findPetsByStatus фильтрует по статусу"
+    },
+    "getUserByName": {
+      "when": "Получить данные пользователя по имени",
+      "not": "НЕ заказ; getOrderById ищет заказ по orderId"
+    },
+    "loginUser": {
+      "when": "Войти в систему под пользователем",
+      "not": "НЕ регистрация; createUser создаёт нового пользователя"
+    },
+    "logoutUser": {
+      "when": "Выйти из текущей сессии пользователя",
+      "not": "НЕ удаление аккаунта; deleteUser удаляет пользователя по username"
+    },
+    "placeOrder": {
+      "when": "Оформить новый заказ на питомца",
+      "not": "НЕ удаление; deleteOrder удаляет заказ по orderId"
+    },
+    "updatePet": {
+      "when": "Обновить существующего питомца целиком по body",
+      "not": "НЕ создание; addPet добавляет нового питомца"
+    },
+    "updatePetWithForm": {
+      "when": "Обновить поля питомца через form-данные",
+      "not": "НЕ полная замена; updatePet шлёт тело целиком по /pet"
+    },
+    "updateUser": {
+      "when": "Обновить данные существующего пользователя",
+      "not": "НЕ создание; createUser добавляет нового пользователя"
+    },
+    "uploadFile": {
+      "when": "Загрузить изображение для питомца по его id",
+      "not": "НЕ правка полей; updatePetWithForm меняет данные питомца"
+    }
+  }
+}
