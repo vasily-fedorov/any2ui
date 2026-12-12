@@ -1,12 +1,43 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   configDir,
   defaultTargetId,
   listTargets,
   loadConfig,
   parseTargetConfig,
+  targetFiles,
   workspaceRoot,
 } from "../src/config";
+
+/** A valid one-target YAML body, so a fixture cannot fail for an unrelated reason. */
+function targetYaml(id: string, title = id): string {
+  return [
+    `id: ${id}`,
+    `title: ${title}`,
+    `openapi: ./specs/${id}.yaml`,
+    "baseUrl: http://localhost:1",
+    "models: { render: a, plan: b }",
+    'allow: { methods: [GET], paths: ["*"] }',
+  ].join("\n");
+}
+
+/** A throwaway config directory; the callback owns its lifetime. */
+function withConfigDir(files: Record<string, string>, run: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "a2ui-config-"));
+  const previous = process.env["CONFIG_DIR"];
+  try {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    process.env["CONFIG_DIR"] = dir;
+    run(dir);
+  } finally {
+    if (previous === undefined) delete process.env["CONFIG_DIR"];
+    else process.env["CONFIG_DIR"] = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("loadConfig", () => {
   test("loadConfig валидирует и запрещает пустой baseUrl", () => {
@@ -144,7 +175,62 @@ describe("allowlist", () => {
   });
 
   test("CONFIG_DIR overrides where the allowlist is read", () => {
-    const dir = configDir();
-    expect(dir.endsWith("/config")).toBe(true);
+    withConfigDir({ "alpha.yaml": targetYaml("alpha") }, (dir) => {
+      expect(configDir()).toBe(dir);
+      expect(listTargets()).toEqual(["alpha"]);
+      expect(loadConfig("alpha").id).toBe("alpha");
+    });
+  });
+
+  test("a relative CONFIG_DIR anchors at the workspace root, not the cwd", () => {
+    const previous = process.env["CONFIG_DIR"];
+    try {
+      process.env["CONFIG_DIR"] = "config";
+      expect(configDir()).toBe(join(workspaceRoot(), "config"));
+    } finally {
+      if (previous === undefined) delete process.env["CONFIG_DIR"];
+      else process.env["CONFIG_DIR"] = previous;
+    }
+  });
+
+  test("an absolute CONFIG_DIR stays absolute", () => {
+    const previous = process.env["CONFIG_DIR"];
+    try {
+      process.env["CONFIG_DIR"] = "/opt/a2ui/config";
+      expect(configDir("/some/root")).toBe("/opt/a2ui/config");
+    } finally {
+      if (previous === undefined) delete process.env["CONFIG_DIR"];
+      else process.env["CONFIG_DIR"] = previous;
+    }
+  });
+});
+
+describe("target files", () => {
+  test("a .yml-only target is advertised and loadable", () => {
+    withConfigDir({ "alpha.yml": targetYaml("alpha") }, (dir) => {
+      expect(listTargets()).toEqual(["alpha"]);
+      expect(targetFiles().get("alpha")).toBe(join(dir, "alpha.yml"));
+      expect(loadConfig("alpha").id).toBe("alpha");
+    });
+  });
+
+  test("a directory with both extensions emits the id once, preferring .yaml", () => {
+    withConfigDir(
+      { "dup.yml": targetYaml("dup", "From yml"), "dup.yaml": targetYaml("dup", "From yaml") },
+      (dir) => {
+        expect(listTargets()).toEqual(["dup"]);
+        expect(targetFiles().get("dup")).toBe(join(dir, "dup.yaml"));
+        expect(loadConfig("dup").title).toBe("From yaml");
+      },
+    );
+  });
+
+  test("mixed extensions list every id exactly once, sorted", () => {
+    withConfigDir(
+      { "beta.yaml": targetYaml("beta"), "alpha.yml": targetYaml("alpha") },
+      () => {
+        expect(listTargets()).toEqual(["alpha", "beta"]);
+      },
+    );
   });
 });

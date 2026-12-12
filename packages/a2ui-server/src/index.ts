@@ -5,6 +5,7 @@ export {
   listTargets,
   loadConfig,
   parseTargetConfig,
+  targetFiles,
   workspaceRoot,
 } from "./config";
 export type { TargetConfig } from "./config";

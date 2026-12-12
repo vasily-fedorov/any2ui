@@ -1,4 +1,4 @@
-import { parseSpec } from "@a2ui/shared-protocol/openapi";
+import { DESCRIPTION_CHAR_LIMIT, parseSpec } from "@a2ui/shared-protocol/openapi";
 import type { OperationInput } from "@a2ui/shared-protocol/openapi";
 import type { Effect } from "@a2ui/shared-protocol";
 
@@ -23,8 +23,6 @@ export interface OperationDescriptor {
   descriptionForLlm: string;
 }
 
-const DESCRIPTION_LIMIT = 300;
-
 /** Methods whose plain meaning is a write, refined by a profile entry when one exists. */
 const METHOD_EFFECT: Readonly<Record<string, Effect>> = {
   GET: "read",
@@ -45,7 +43,7 @@ function effectForMethod(method: string): Effect {
  * appending an ellipsis only when something was dropped. A hard slice would
  * cut a word in half and read as corruption in the prompt.
  */
-export function truncateWords(input: string, limit: number = DESCRIPTION_LIMIT): string {
+export function truncateWords(input: string, limit: number = DESCRIPTION_CHAR_LIMIT): string {
   const collapsed = input.replace(/\s+/g, " ").trim();
   if (collapsed.length <= limit) return collapsed;
   const window = collapsed.slice(0, limit - 1);

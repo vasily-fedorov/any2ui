@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  collectSourceFiles,
   findOffenders,
   formatReport,
   isReferenceTypesDirective,
@@ -43,6 +47,37 @@ describe("findOffenders", () => {
 
   test("a clean file yields nothing", () => {
     expect(findOffenders("src/x.ts", "export const x = 1;\n")).toEqual([]);
+  });
+});
+
+describe("collectSourceFiles", () => {
+  test("includes .mts and .cts alongside .ts/.tsx, so a directive there is scanned", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-scan-"));
+    try {
+      for (const name of ["a.ts", "b.tsx", "c.mts", "d.cts"]) {
+        writeFileSync(join(dir, name), "export const x = 1;\n");
+      }
+      writeFileSync(join(dir, "notes.md"), "not source\n");
+      const found = collectSourceFiles(dir).map((path) => path.slice(dir.length + 1));
+      expect(found.sort()).toEqual(["a.ts", "b.tsx", "c.mts", "d.cts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an offender in a .mts file is reported through findOffenders", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-scan-"));
+    try {
+      writeFileSync(join(dir, "x.mts"), '/// <reference types="bun-types" />\n');
+      const [file] = collectSourceFiles(dir);
+      expect(file).toBeDefined();
+      const offenders = findOffenders("x.mts", readFileSync(file!, "utf8"));
+      expect(offenders).toEqual([
+        { file: "x.mts", line: 1, text: '/// <reference types="bun-types" />' },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

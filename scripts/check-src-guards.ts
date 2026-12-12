@@ -50,7 +50,17 @@ export function findOffenders(file: string, text: string): Offender[] {
   return offenders;
 }
 
-/** Recursively collects `.ts`/`.tsx`/`.d.ts` files under `dir`, skipping `node_modules`. */
+/**
+ * Recursively collects TypeScript source files under `dir`, skipping
+ * `node_modules`/`dist`.
+ *
+ * `.mts`/`.cts` are included because `tsconfig.json`'s `include: ["src"]` picks
+ * them up too, so a directive in one would reach the program while escaping this
+ * scan. Detection is intentionally fail-closed: it is a line regex, so a
+ * directive inside a block comment or template literal is reported even though
+ * TypeScript would ignore it. Over-reporting costs a false positive a human
+ * dismisses; under-reporting would silently reopen the hole this gate closes.
+ */
 export function collectSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const files: string[] = [];
@@ -60,7 +70,7 @@ export function collectSourceFiles(dir: string): string[] {
       const path = join(current, entry);
       if (statSync(path).isDirectory()) {
         walk(path);
-      } else if (/\.(ts|tsx)$/.test(entry)) {
+      } else if (/\.(ts|tsx|mts|cts)$/.test(entry)) {
         files.push(path);
       }
     }

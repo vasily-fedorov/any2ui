@@ -1,4 +1,5 @@
 import type { OperationProfile } from "@a2ui/shared-protocol";
+import { DESCRIPTION_CHAR_LIMIT } from "@a2ui/shared-protocol/openapi";
 import { z } from "zod";
 import { chunk } from "./chunk";
 import type { Llm } from "./llm";
@@ -161,7 +162,7 @@ function normalize(input: string): string {
  * The design forbids blind character slicing: a cut mid-word still needs to read
  * as a sentence fragment, and it is never silent — the caller records a note.
  */
-export function truncateSmart(input: string, limit: number): string {
+export function truncateSmart(input: string, limit: number = DESCRIPTION_CHAR_LIMIT): string {
   const text = normalize(input);
   if (text.length <= limit) return text;
   const room = limit - 1;

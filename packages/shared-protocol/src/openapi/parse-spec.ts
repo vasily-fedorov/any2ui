@@ -32,7 +32,18 @@ const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch"
 /** Spec order matters for stable hashing and stable prompts; keep it explicit. */
 const METHODS_IN_ORDER: readonly string[] = HTTP_METHODS;
 
-const DESC_LIMIT = 300;
+/**
+ * The single character budget for an operation description shown to a model.
+ *
+ * Three call sites truncate to it and must not drift: the spec parser below, the
+ * server's `truncateWords` (word-boundary cut) and the profiler's
+ * `truncateSmart` (midpoint-aware word-boundary cut). Their algorithms differ on
+ * purpose; only this limit is shared. `api-profiler/src/llm.ts` also slices an
+ * HTTP error body at 300, but that is an error-detail cap, not this contract.
+ */
+export const DESCRIPTION_CHAR_LIMIT = 300;
+
+const DESC_LIMIT = DESCRIPTION_CHAR_LIMIT;
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 class SpecError extends Error {

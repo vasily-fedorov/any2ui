@@ -11,7 +11,6 @@
 export interface ProcessLike {
   readonly env: Record<string, string | undefined>;
   cwd(): string;
-  readonly stderr: { write(chunk: string): boolean };
 }
 
 declare const process: ProcessLike;

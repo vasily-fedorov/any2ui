@@ -97,27 +97,57 @@ export function workspaceRoot(startDir: string = runtimeProcess.cwd()): string {
   return resolve(startDir);
 }
 
-/** `CONFIG_DIR` overrides the target allowlist location. */
+/**
+ * `CONFIG_DIR` overrides the target allowlist location. A relative value is
+ * anchored at the workspace root, like every other config path, so the same
+ * env value resolves identically from the repo root and from inside a package.
+ * An absolute value stays absolute (`resolve` ignores `root` for one).
+ */
 export function configDir(root: string = workspaceRoot()): string {
   const configured = runtimeProcess.env["CONFIG_DIR"];
   return configured === undefined || configured.length === 0
     ? join(root, "config")
-    : resolve(configured);
+    : resolve(root, configured);
 }
 
 /**
- * Every target is a file in the config directory; the directory itself is the
- * allowlist. Sorted so error messages and UI ordering are deterministic.
+ * Target file extensions in precedence order. `.yaml` wins over `.yml` for the
+ * same id so a directory holding both spells out one target, not two: the
+ * scan below consumes extensions outer-most, which makes that preference
+ * independent of readdir's sort order.
  */
-export function listTargets(root: string = workspaceRoot()): string[] {
+const TARGET_EXTENSIONS = [".yaml", ".yml"] as const;
+
+/**
+ * The target allowlist as `id -> absolute file path`.
+ *
+ * Every consumer that advertises a target must also be able to open it, so the
+ * scan returns the exact file name it matched rather than reconstructing one
+ * later: `alpha.yml` is advertised *and* loaded, instead of `listTargets`
+ * saying `alpha` while `loadConfig` looks for a nonexistent `alpha.yaml`.
+ * Sorted by id for deterministic error messages and UI ordering.
+ */
+export function targetFiles(root: string = workspaceRoot()): Map<string, string> {
   const dir = configDir(root);
   if (!existsSync(dir) || !statSync(dir).isDirectory()) {
     throw new Error(`config directory not found: ${dir}`);
   }
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".yaml") || name.endsWith(".yml"))
-    .map((name) => basename(name, name.endsWith(".yaml") ? ".yaml" : ".yml"))
-    .sort();
+  const names = readdirSync(dir).sort();
+  const files = new Map<string, string>();
+  for (const extension of TARGET_EXTENSIONS) {
+    for (const name of names) {
+      if (!name.endsWith(extension)) continue;
+      const id = basename(name, extension);
+      if (files.has(id)) continue;
+      files.set(id, join(dir, name));
+    }
+  }
+  return new Map([...files].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** The advertised target ids: the config directory itself is the allowlist. */
+export function listTargets(root: string = workspaceRoot()): string[] {
+  return [...targetFiles(root).keys()];
 }
 
 /**
@@ -189,25 +219,22 @@ export function parseTargetConfig(
 }
 
 /**
- * Loads `config/<targetId>.yaml` from the allowlist. An unknown id is an error
- * naming the known targets, never a silent fallback.
+ * Loads the config file the allowlist advertises for `targetId`, using the exact
+ * path the directory scan found (so `.yaml` and `.yml` targets both load). An
+ * unknown id is an error naming the known targets, never a silent fallback.
  */
 export function loadConfig(targetId: string = defaultTargetId()): TargetConfig {
   const root = workspaceRoot();
-  const dir = configDir(root);
-  const known = listTargets(root);
-  if (!known.includes(targetId)) {
+  const files = targetFiles(root);
+  const path = files.get(targetId);
+  if (path === undefined) {
+    const known = [...files.keys()];
     throw new Error(`unknown target: ${targetId} (known: ${known.join(", ") || "none"})`);
   }
-  const path = join(dir, `${targetId}.yaml`);
-  const config = parseTargetConfig(readFileSync(path, "utf8"), {
-    root,
-    source: `config/${targetId}.yaml`,
-  });
+  const source = `config/${basename(path)}`;
+  const config = parseTargetConfig(readFileSync(path, "utf8"), { root, source });
   if (config.id !== targetId) {
-    throw new Error(
-      `config/${targetId}.yaml declares id "${config.id}"; the file name is the target id`,
-    );
+    throw new Error(`${source} declares id "${config.id}"; the file name is the target id`);
   }
   return config;
 }

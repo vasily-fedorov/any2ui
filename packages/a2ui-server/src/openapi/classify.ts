@@ -43,13 +43,36 @@ function lastSegment(path: string): string {
   return (segments[segments.length - 1] ?? "").toLowerCase();
 }
 
+/** All non-empty segments of a path, trailing slash ignored. */
+function pathSegments(path: string): string[] {
+  return path
+    .replace(/\/+$/, "")
+    .split("/")
+    .filter((segment) => segment.length > 0);
+}
+
+/** Most prefix segments a liveness path may carry before it is a resource path. */
+const MAX_SYSTEM_PREFIX_SEGMENTS = 3;
+
 /**
- * System when the final segment is a liveness/status name. A business resource
- * that merely contains "status" (`/pet/findByStatus`) is not system: the whole
- * segment must match, which keeps that real petstore read in `business`.
+ * System when the final segment is a liveness/status name, no earlier segment is
+ * a path parameter, and at most three segments precede it.
+ *
+ * Depth and parameters are *part of* the rule, not decoration: the brief's
+ * "with any prefix" licenses `/api/v3/health`, but a resource sub-path like
+ * `/orders/{id}/status` or `/repos/{owner}/{repo}/commits/{ref}/status` would
+ * otherwise vanish into `system` and lose its tool with no warning — exactly the
+ * silent loss this guard prevents. A `{param}` prefix marks an instance of a
+ * business resource; a deep prefix (more than three segments) marks a nested
+ * resource collection rather than a service-level probe. Both stay `business`.
  */
 function isSystem(path: string): boolean {
-  return SYSTEM_SEGMENTS.has(lastSegment(path));
+  const segments = pathSegments(path);
+  const terminal = segments[segments.length - 1];
+  if (terminal === undefined || !SYSTEM_SEGMENTS.has(terminal.toLowerCase())) return false;
+  const prefix = segments.slice(0, -1);
+  if (prefix.some((segment) => segment.startsWith("{") && segment.endsWith("}"))) return false;
+  return prefix.length <= MAX_SYSTEM_PREFIX_SEGMENTS;
 }
 
 /**

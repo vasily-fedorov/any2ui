@@ -105,7 +105,7 @@ function entry(id: string, overrides: Record<string, unknown> = {}): Record<stri
 }
 
 describe("system classification", () => {
-  test("every status path and any prefix is system", () => {
+  test("a liveness terminal segment at a shallow, parameter-free prefix is system", () => {
     const paths = [
       "/health",
       "/healthz",
@@ -114,6 +114,9 @@ describe("system classification", () => {
       "/docs",
       "/redoc",
       "/api/v3/health",
+      "/api/status",
+      "/actuator/health",
+      "/api/v3/docs",
       "/internals/healthz/",
     ];
     const input = paths.map((path, index) => descriptor({ id: `S${index}`, path }));
@@ -122,11 +125,49 @@ describe("system classification", () => {
     expect(business).toEqual([]);
   });
 
+  test("a resource path ending in a liveness name stays business (parameter prefix)", () => {
+    const paths = [
+      "/orders/{id}/status",
+      "/repos/{owner}/{repo}/commits/{ref}/status",
+    ];
+    const input = paths.map((path, index) => descriptor({ id: `B${index}`, path }));
+    const { business, system } = classifyOperations(input, undefined, ALLOW_ALL);
+    expect(system).toEqual([]);
+    expect(business.map((o) => o.path)).toEqual(paths);
+  });
+
   test("a business path merely containing 'status' is not system", () => {
     const input = [descriptor({ id: "findPetsByStatus", path: "/pet/findByStatus" })];
     const { business, system } = classifyOperations(input, undefined, ALLOW_ALL);
     expect(system).toEqual([]);
     expect(business.map((o) => o.id)).toEqual(["findPetsByStatus"]);
+  });
+
+  test("more than three prefix segments is a nested resource path, not system", () => {
+    const input = [
+      descriptor({ id: "DeepStatus", path: "/api/v1/orders/items/status" }),
+      descriptor({ id: "ShallowStatus", path: "/api/v1/orders/status" }),
+    ];
+    const { business, system } = classifyOperations(input, undefined, ALLOW_ALL);
+    expect(business.map((o) => o.id)).toEqual(["DeepStatus"]);
+    expect(system.map((o) => o.id)).toEqual(["ShallowStatus"]);
+  });
+
+  test("healthcare/patients is business, not system", () => {
+    const input = [descriptor({ id: "Patients", path: "/healthcare/patients" })];
+    const { business, system } = classifyOperations(input, undefined, ALLOW_ALL);
+    expect(business.map((o) => o.id)).toEqual(["Patients"]);
+    expect(system).toEqual([]);
+  });
+
+  test("a swallowed order-status op is visible in business, never silently lost", () => {
+    const input = [
+      descriptor({ id: "OrderStatus", path: "/orders/{id}/status" }),
+      descriptor({ id: "Health", path: "/health" }),
+    ];
+    const { business, system } = classifyOperations(input, undefined, ALLOW_ALL);
+    expect(business.map((o) => o.id)).toEqual(["OrderStatus"]);
+    expect(system.map((o) => o.id)).toEqual(["Health"]);
   });
 
   test("system wins over the allowlist and over a profile entry", () => {

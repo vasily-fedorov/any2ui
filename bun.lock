@@ -13,7 +13,6 @@
       "name": "@a2ui/a2ui-server",
       "version": "0.0.0",
       "dependencies": {
-        "@a2ui/api-profiler": "workspace:*",
         "@a2ui/shared-protocol": "workspace:*",
         "yaml": "2.6.1",
         "zod": "3.25.76",
