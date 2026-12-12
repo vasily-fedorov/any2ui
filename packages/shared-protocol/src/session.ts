@@ -21,6 +21,9 @@ export interface Proposal {
   expiresAt: string;
 }
 
+/** Health of the connected target, shared by session state and stream parts. */
+export type HealthStatus = "ok" | "degraded" | "down" | "unknown";
+
 export interface SessionState {
   id: string;
   targetId: string;
@@ -28,7 +31,7 @@ export interface SessionState {
   screenContext: { surfaceId: string; selectedRef: string | null };
   datasets: Map<string, DatasetEntry>;
   proposals: Map<string, Proposal>;
-  health: { status: "ok" | "degraded" | "down" | "unknown"; checkedAt: string; version?: string };
+  health: { status: HealthStatus; checkedAt: string; version?: string };
   turns: number;
 }
 
@@ -43,9 +46,12 @@ export interface FormField {
   help?: string;
 }
 
+let sessionCounter = 0;
+
 export function createSession(targetId: string): SessionState {
+  sessionCounter += 1;
   return {
-    id: `${targetId}-${Date.now().toString(36)}`,
+    id: `${targetId}-${Date.now().toString(36)}-${sessionCounter.toString(36)}`,
     targetId,
     activeGoal: null,
     screenContext: { surfaceId: "main", selectedRef: null },

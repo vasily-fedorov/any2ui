@@ -1,4 +1,3 @@
-/// <reference types="bun-types" />
 import { describe, expect, test } from "bun:test";
 import { ProcessSpecSchema } from "../src/process";
 import { createSession, type FormField } from "../src/session";
