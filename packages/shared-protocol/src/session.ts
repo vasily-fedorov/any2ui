@@ -1,3 +1,5 @@
+import type { ProcessStepState } from "./process";
+
 export interface DatasetEntry {
   key: string;
   operationId: string;
@@ -61,6 +63,12 @@ export interface SessionState {
   proposals: Map<string, Proposal>;
   health: { status: HealthStatus; checkedAt: string; version?: string };
   turns: number;
+  /**
+   * Step progress per compiled process id. Progress is derived from successful
+   * tool calls only (spec §9.4), so it is session state, not a model output, and
+   * the session TTL bounds it exactly like `datasets`.
+   */
+  processProgress: Record<string, ProcessStepState[]>;
 }
 
 /** A field the server cannot fill from datasets and asks the user for. */
@@ -87,5 +95,6 @@ export function createSession(targetId: string): SessionState {
     proposals: new Map(),
     health: { status: "unknown", checkedAt: new Date().toISOString() },
     turns: 0,
+    processProgress: {},
   };
 }

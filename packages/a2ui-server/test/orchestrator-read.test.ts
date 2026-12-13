@@ -917,3 +917,133 @@ describe("metric shape", () => {
     expect(Number(metric["totalMs"])).toBeGreaterThanOrEqual(Number(metric["ttftMs"]));
   });
 });
+
+describe("process progress", () => {
+  /**
+   * A two-step process over the fake target's one read tool and one write tool,
+   * so a turn can prove which call ticks which box without a provider.
+   */
+  function process(): ProcessSpec {
+    return {
+      id: "refunds",
+      title: "Возврат заказа",
+      steps: [
+        { title: "Найти заказ", doneWhen: { operationId: "GetPets" } },
+        {
+          title: "Оформить возврат",
+          doneWhen: { operationId: "CreateRefund", resultPredicate: "result.status === 'created'" },
+        },
+      ],
+      rules: ["Возврат возможен только после доставки"],
+      toolAffinity: ["GetPets", "CreateRefund"],
+      warnings: [],
+    };
+  }
+
+  const CREATE_REFUND = op({
+    id: "CreateRefund",
+    method: "POST",
+    path: "/refunds",
+    effect: "create",
+  });
+
+  async function withProcesses(
+    steps: readonly (readonly LlmEvent[])[],
+    options: { status?: number; activeGoal?: string | null } = {},
+  ): Promise<Harness & { session: TurnContext["session"] }> {
+    const script = scriptedLlm(steps);
+    const session = createSessionStore().getOrCreate("s1", "petstore");
+    session.activeGoal = options.activeGoal ?? "refunds";
+    const ctx: TurnContext = {
+      session,
+      config: CONFIG,
+      profile: PROFILE,
+      processes: [process()],
+      operations: [GET_PETS, CREATE_REFUND],
+      messages: [{ role: "user", text: "отметь заказ" }],
+      model: "render-model",
+      llmClient: script.llm,
+      now: () => 0,
+      metricSink: () => undefined,
+      targetRequest: async (): Promise<TargetResponse> => ({
+        status: options.status ?? 200,
+        headers: {},
+        json: options.status !== undefined && options.status >= 300 ? { error: "nope" } : PETS,
+      }),
+    };
+
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn(ctx)) chunks.push(chunk);
+
+    return {
+      chunks,
+      ctx,
+      session,
+      requests: script.requests,
+      metrics: [],
+      digests: () => [],
+      targetCalls: [],
+    };
+  }
+
+  function goals(h: Harness): Extract<StreamChunk, { type: "data-goals" }> {
+    const part = h.chunks.find(
+      (chunk): chunk is Extract<StreamChunk, { type: "data-goals" }> => chunk.type === "data-goals",
+    );
+    expect(part).toBeDefined();
+    return part!;
+  }
+
+  test("успешный вызов отмечает ровно свой шаг в data-goals", async () => {
+    const h = await withProcesses([
+      [
+        { type: "tool-call", id: "c1", name: "GetPets", args: {} },
+        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS },
+        { type: "finish", usage: USAGE },
+      ],
+    ]);
+
+    expect(h.session.processProgress["refunds"]!.map((entry) => entry.done)).toEqual([true, false]);
+    const part = goals(h);
+    expect(part.data.activeGoal).toBe("refunds");
+    expect(part.data.steps.map((entry) => entry.done)).toEqual([true, false]);
+    expect(part.data.goals[0]).toEqual({ id: "refunds", label: "Возврат заказа", kind: "process" });
+  });
+
+  test("провалившийся вызов не отмечает ничего", async () => {
+    const h = await withProcesses(
+      [[{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }]],
+      { status: 500 },
+    );
+
+    // A failed call ticks nothing: either no state was created or every step is
+    // still false, which is what the rail must show.
+    const state = h.session.processProgress["refunds"] ?? [];
+    expect(state.every((entry) => entry.done === false)).toBe(true);
+    expect(goals(h).data.steps.map((entry) => entry.done)).toEqual([false, false]);
+  });
+
+  test("предикат вызова на запись блокирует отметку, пока результат его не выполнит", async () => {
+    const h = await withProcesses([
+      [
+        { type: "tool-call", id: "c1", name: "GetPets", args: {} },
+        { type: "tool-call", id: "c2", name: "CreateRefund", args: { params: {} } },
+        { type: "finish", usage: USAGE },
+      ],
+    ]);
+
+    // The write composes a proposal: nothing has been sent, so no step closes.
+    expect(h.session.processProgress["refunds"]!.map((entry) => entry.done)).toEqual([true, false]);
+    expect(h.session.proposals.size).toBe(1);
+  });
+
+  test("без процессов data-goals сохраняет только группы профиля", async () => {
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+    ]);
+
+    expect(h.ctx.session.processProgress).toEqual({});
+    expect(goals(h).data.steps).toEqual([]);
+    expect(goals(h).data.goals).toEqual([{ id: "pets", label: "Pets", kind: "group" }]);
+  });
+});

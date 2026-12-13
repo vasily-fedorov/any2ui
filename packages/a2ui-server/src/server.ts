@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { loadConfig } from "./config";
+import { join } from "node:path";
+import { loadConfig, workspaceRoot } from "./config";
 import { mountAction } from "./http/action";
 import { mountChat } from "./http/chat";
 import { mountExecute } from "./http/execute";
@@ -9,7 +10,9 @@ import type { ServerDeps, TargetBundle } from "./http/context";
 import { classifyOperations } from "./openapi/classify";
 import { parseOperations } from "./openapi/parser";
 import { readSpecText } from "./openapi/spec-file";
+import { loadCompiledProcesses } from "./process/artifacts";
 import { loadProfile } from "./profile/load";
+import { runtimeConsole } from "./runtime";
 import { healthPart } from "./target/health";
 
 export type { ServerDeps, TargetBundle } from "./http/context";
@@ -24,17 +27,42 @@ export { executeProposal, UNDO_WINDOW_MS, undoProposal } from "./write/execute";
 export type { ExecuteInput, ExecuteResult, UndoInput, UndoResult } from "./write/execute";
 export { chunkResponse, createChunkEmitter, streamResponse, toUiChunks } from "./http/stream";
 
-/** Loads a target by id: config, spec parse, classification, profile. */
-export function loadTarget(targetId: string): TargetBundle {
+/** Overrides a test needs: an injected artefact directory and a silent logger. */
+export interface LoadTargetOptions {
+  /** Directory holding `*.compiled.json`; defaults to `<workspaceRoot>/processes`. */
+  processesDir?: string;
+  /** Defaults to stderr: a degraded process list must be visible in production. */
+  log?: (message: string) => void;
+}
+
+/** Loads a target by id: config, spec parse, classification, profile, compiled processes. */
+export function loadTarget(targetId: string, options: LoadTargetOptions = {}): TargetBundle {
   const config = loadConfig(targetId);
   const operations = parseOperations(readSpecText(config.openapiPath), config.baseUrl);
   const profile = loadProfile(config.profilePath, {
     specOperationIds: operations.map((op) => op.id),
   });
   const { business } = classifyOperations(operations, profile, config.allow);
-  // Compiled processes arrive with Task 13; without them the prompt states so
-  // and `data-goals` still carries the profile's groups.
-  return { config, operations: business, profile, processes: [] };
+  const processesDir = options.processesDir ?? join(workspaceRoot(), "processes");
+  const log = options.log ?? ((message: string) => runtimeConsole.error(message));
+  const loaded = loadCompiledProcesses({
+    targetId: config.id,
+    processesDir,
+    prosePaths: config.processPaths,
+    operationIds: business.map((operation) => operation.id),
+    model: config.models.plan,
+  });
+  for (const warning of loaded.warnings) log(warning);
+  for (const process of loaded.processes) {
+    for (const warning of process.warnings) log(`process ${process.id}: ${warning}`);
+  }
+  return {
+    config,
+    operations: business,
+    profile,
+    processes: loaded.processes,
+    ...(loaded.warnings.length === 0 ? {} : { processWarnings: loaded.warnings }),
+  };
 }
 
 /** The production dependency set: real config files, real profile, host fetch. */

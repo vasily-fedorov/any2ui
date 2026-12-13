@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createApp, openapiDoc } from "@a2ui/mock-orders";
-import type { ApiProfile, SessionState } from "@a2ui/shared-protocol";
+import type { ApiProfile, ProcessSpec, SessionState } from "@a2ui/shared-protocol";
 import type { TargetConfig } from "../src/config";
 import { putEntity, putResult } from "../src/dataset/store";
 import { classifyOperations } from "../src/openapi/classify";
@@ -554,5 +554,101 @@ describe("POST /api/execute/:proposalId/undo", () => {
     );
     expect(res.status).toBe(400);
     expect(String(((await res.json()) as Record<string, unknown>)["error"])).toContain("values");
+  });
+});
+
+describe("execute marks process progress", () => {
+  /**
+   * A refund process whose last step is the write itself: composing a proposal
+   * must not tick it, and the confirmed execute must.
+   */
+  const process: ProcessSpec = {
+    id: "refunds",
+    title: "Возврат заказа",
+    steps: [
+      { title: "Найти заказ", doneWhen: { operationId: "GetOrder" } },
+      {
+        title: "Оформить возврат",
+        doneWhen: { operationId: "CreateRefund", resultPredicate: "result.status === 'succeeded'" },
+      },
+    ],
+    rules: ["Возврат возможен только для доставленных заказов"],
+    toolAffinity: ["GetOrder", "CreateRefund"],
+    warnings: [],
+  };
+
+  function depsWithProcess(
+    sessions: SessionStore,
+    fetchImpl: FetchLike,
+  ): ServerDeps {
+    return {
+      target: () => ({ ...BUNDLE, processes: [process] }),
+      sessions,
+      fetchImpl,
+      now: () => 1_700_000_000_000,
+      defaultTargetId: "orders",
+      metricSink: () => {},
+    };
+  }
+
+  async function composeRefund(sessions: SessionStore, fetchImpl: FetchLike): Promise<string> {
+    const s = sessions.getOrCreate("s1", "orders");
+    const read = await readOrder(s, fetchImpl, "o-delivered");
+    const orderKey = storeOrderEntity(s, read);
+    const composed = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { orderId: orderKey, currency: read.key },
+        overrides: { amount: 25, reason: "too small" },
+      },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    return composed.proposal.id;
+  }
+
+  test("a successful execute ticks the write step", async () => {
+    const sessions = createSessionStore();
+    const fetchImpl = mockFetch(createApp());
+    const proposalId = await composeRefund(sessions, fetchImpl);
+    const session = sessions.getOrCreate("s1", "orders");
+
+    // Composing froze a proposal and marked nothing: no step is closed by a
+    // proposal that has not been sent.
+    expect(session.processProgress["refunds"]).toBeUndefined();
+
+    const app = createServer(depsWithProcess(sessions, fetchImpl));
+    const ok = await app.request("/api/execute", post({ sessionId: "s1", proposalId, values: {} }));
+    expect(ok.status).toBe(200);
+    const state = session.processProgress["refunds"]!;
+    expect(state.map((entry) => entry.title)).toEqual(["Найти заказ", "Оформить возврат"]);
+    expect(state[0]!.done).toBe(false);
+    expect(state[1]!.done).toBe(true);
+  });
+
+  test("a refused execute leaves the write step false and does not spend the proposal", async () => {
+    const sessions = createSessionStore();
+    const fetchImpl = mockFetch(createApp());
+    const proposalId = await composeRefund(sessions, fetchImpl);
+    const session = sessions.getOrCreate("s1", "orders");
+    const app = createServer(depsWithProcess(sessions, fetchImpl));
+
+    // A malformed value is refused before any target call, so nothing ran and no
+    // box may close (the proposal must still be executable afterwards).
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId, values: { amount: -5 } }),
+    );
+    expect(res.status).toBe(400);
+    // Nothing ran, so either no entry exists yet or every box is still false.
+    const refusedState = session.processProgress["refunds"] ?? [];
+    expect(refusedState.every((entry) => entry.done === false)).toBe(true);
+
+    const retry = await app.request("/api/execute", post({ sessionId: "s1", proposalId, values: {} }));
+    expect(retry.status).toBe(200);
+    expect(session.processProgress["refunds"]!.at(-1)!.done).toBe(true);
   });
 });

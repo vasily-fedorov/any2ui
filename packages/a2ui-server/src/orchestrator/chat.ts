@@ -3,7 +3,6 @@ import type {
   A2uiComponent,
   A2uiWireMessage,
   FormField,
-  GoalPill,
   ProcessSpec,
   Proposal,
   SessionState,
@@ -16,6 +15,7 @@ import type { Clock } from "../dataset/store";
 import { recordTurn } from "../metrics";
 import type { RenderMode, TurnMetric } from "../metrics";
 import type { OperationDescriptor } from "../openapi/parser";
+import { activeProcessSteps, buildGoalPills, markProgress } from "../process/progress";
 import { buildPrompt, groupMapFromProfile, renderTurnBlock } from "../prompt/blocks";
 import { stableStringify } from "../prompt/serialize";
 import { CATALOG_ID, catalogSummaryForPrompt } from "../render/catalog";
@@ -220,18 +220,27 @@ export function sessionDigests(session: SessionState): ResultDigest[] {
   return [...session.datasets.values()].map(digestFromEntry);
 }
 
-/** Goal pills from the profile's groups; process steps arrive with Task 13. */
-export function goalsPart(session: SessionState, profile: ApiProfile | undefined): DataGoalsPart {
-  const goals: GoalPill[] =
-    profile === undefined
-      ? []
-      : [...profile.groups]
-          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-          .map((group) => ({ id: group.id, label: group.title, kind: "group" }));
+/**
+ * Goal pills and step progress for the rail.
+ *
+ * Pills are processes first, then profile groups (see `buildGoalPills`); steps
+ * belong to whichever process `activeGoal` names. Both are pure functions of the
+ * session and the loaded processes, so no model call is involved in drawing the
+ * rail and the same turn state always yields the same part.
+ */
+export function goalsPart(
+  session: SessionState,
+  profile: ApiProfile | undefined,
+  processes: readonly ProcessSpec[],
+): DataGoalsPart {
   return {
     type: "data-goals",
     id: "goals",
-    data: { goals, activeGoal: session.activeGoal, steps: [] },
+    data: {
+      goals: buildGoalPills(profile, processes),
+      activeGoal: session.activeGoal,
+      steps: activeProcessSteps(processes, session.processProgress, session.activeGoal),
+    },
   };
 }
 
@@ -502,6 +511,26 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   /** Set when the provider itself failed; the turn then ends with a notice. */
   let providerError: string | null = null;
 
+  /**
+   * Records one successful tool call against every loaded process.
+   *
+   * Only called where the call genuinely succeeded: a target error, an unknown
+   * tool and a rejected layout all return before this, so a failed call never
+   * ticks a box (spec §9.4). A write's compose turn is not a success either — it
+   * only freezes a proposal — so a write step is marked by `/api/execute`, where
+   * the target actually accepted it.
+   */
+  const noteProgress = (operationId: string, result: unknown): void => {
+    if (ctx.processes.length === 0) return;
+    for (const process of ctx.processes) {
+      const previous = ctx.session.processProgress[process.id] ?? [];
+      ctx.session.processProgress[process.id] = markProgress(process, previous, {
+        operationId,
+        result,
+      });
+    }
+  };
+
   const callTool = async (call: LlmToolCallOut): Promise<CallOutcome> => {
     if (call.name === RENDER_LAYOUT_TOOL) {
       const parsed = componentsFromArgs(call.args);
@@ -596,6 +625,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     );
     readHappened = true;
     lastReadKey = stored.key;
+    noteProgress(op.id, response.json);
     const digest = digestFromEntry({
       key: stored.key,
       operationId: op.id,
@@ -702,7 +732,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     for (const chunk of surfaceChunks(ctx.session, layout)) yield chunk;
   }
 
-  yield goalsPart(ctx.session, ctx.profile);
+  yield goalsPart(ctx.session, ctx.profile, ctx.processes);
 
   if (providerError !== null) {
     // A fallback table only exists because the step loop stopped before a model

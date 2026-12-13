@@ -3,6 +3,7 @@ import type { HttpEnv } from "./context";
 import { jsonError, sessionIdOf } from "./context";
 import { executeProposal, undoProposal } from "../write/execute";
 import type { ExecuteResult } from "../write/execute";
+import { markProgress } from "../process/progress";
 
 /**
  * `POST /api/execute` and `POST /api/execute/:proposalId/undo` (design §6.6, §7.2).
@@ -169,6 +170,22 @@ export function mountExecute(app: Hono, env: HttpEnv): void {
     });
 
     const mapped = mapExecuteResult(result);
+    // A confirmed write is the successful call a process step waits for: the
+    // compose turn only froze a proposal, and composing is not the outcome the
+    // prose describes. Marked here, after the target accepted it, so a refused
+    // execute leaves every box untouched.
+    if (result.ok) {
+      const operationId = session.proposals.get(parsed.body.proposalId)?.operationId;
+      if (operationId !== undefined) {
+        for (const process of bundle.processes) {
+          const previous = session.processProgress[process.id] ?? [];
+          session.processProgress[process.id] = markProgress(process, previous, {
+            operationId,
+            result: result.result,
+          });
+        }
+      }
+    }
     return c.json(mapped.body, mapped.status);
   });
 

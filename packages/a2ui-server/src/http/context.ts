@@ -18,6 +18,12 @@ export interface TargetBundle {
   operations: OperationDescriptor[];
   profile: ApiProfile | undefined;
   processes: ProcessSpec[];
+  /**
+   * Target-level process problems (no artefact, corrupt artefact). Kept next to
+   * the bundle rather than logged and forgotten so a test can assert the degraded
+   * mode; production logs the same strings at load time.
+   */
+  processWarnings?: string[];
 }
 
 export interface ServerDeps {
