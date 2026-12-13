@@ -5,7 +5,13 @@ import {
   TargetRequestError,
   TargetTimeoutError,
 } from "../src/target/client";
-import type { FetchLike, FetchResponseLike, RequestInitLike } from "../src/runtime";
+import type {
+  AbortSignalApi,
+  AbortSignalLike,
+  FetchLike,
+  FetchResponseLike,
+  RequestInitLike,
+} from "../src/runtime";
 import type { OperationDescriptor } from "../src/openapi/parser";
 
 function op(overrides: Partial<OperationDescriptor> & { id: string }): OperationDescriptor {
@@ -56,6 +62,34 @@ function jsonResponse(
 }
 
 const TOKEN_ENV = "A2UI_TEST_TARGET_TOKEN";
+
+interface ManualDeadline {
+  signal: AbortSignalLike;
+  api: AbortSignalApi;
+  abort(): void;
+}
+
+/**
+ * Deadline seam for timeout tests: hands out one signal the test can abort at
+ * will, so classification is exercised without a clock, a timer or a sleep.
+ */
+function manualDeadline(): ManualDeadline {
+  const state = { aborted: false };
+  const signal: AbortSignalLike = {
+    get aborted(): boolean {
+      return state.aborted;
+    },
+  };
+  return {
+    signal,
+    api: {
+      timeout: () => signal,
+    },
+    abort(): void {
+      state.aborted = true;
+    },
+  };
+}
 
 afterEach(() => {
   delete process.env[TOKEN_ENV];
@@ -273,7 +307,69 @@ describe("targetRequest", () => {
     expect(res.json).toBe("boom");
   });
 
-  test("a timeout throws a distinguishable TargetTimeoutError", async () => {
+  test("a stalled body past the deadline is a TargetTimeoutError, not a raw DOMException", async () => {
+    const gate = manualDeadline();
+    const fetch: FetchLike = async (_url, init) => {
+      expect(init.signal).toBe(gate.signal);
+      return {
+        status: 200,
+        headers: { forEach: () => undefined },
+        text: async () => {
+          gate.abort();
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+      };
+    };
+    const attempt = targetRequest(
+      { baseUrl: "http://x" },
+      op({ id: "GetPets", path: "/pet" }),
+      { timeoutMs: 80 },
+      fetch,
+      gate.api,
+    );
+    await expect(attempt).rejects.toThrow(TargetTimeoutError);
+    await expect(attempt).rejects.toThrow(/80ms/);
+  });
+
+  test("an aborted deadline classifies a plain Error with name Error as a timeout", async () => {
+    const gate = manualDeadline();
+    const fetch: FetchLike = async (_url, init) => {
+      expect(init.signal).toBe(gate.signal);
+      gate.abort();
+      const error = new Error("socket closed");
+      error.name = "Error";
+      throw error;
+    };
+    const attempt = targetRequest(
+      { baseUrl: "http://x" },
+      op({ id: "GetPets", path: "/pet" }),
+      {},
+      fetch,
+      gate.api,
+    );
+    await expect(attempt).rejects.toThrow(TargetTimeoutError);
+    await expect(attempt).rejects.toThrow(/20000ms/);
+  });
+
+  test("a plain Error with a live signal propagates untouched", async () => {
+    const gate = manualDeadline();
+    const original = new TypeError("fetch failed");
+    const fetch: FetchLike = async () => {
+      throw original;
+    };
+    const attempt = targetRequest(
+      { baseUrl: "http://x" },
+      op({ id: "GetPets", path: "/pet" }),
+      {},
+      fetch,
+      gate.api,
+    );
+    await expect(attempt).rejects.toBe(original);
+    await expect(attempt).rejects.not.toBeInstanceOf(TargetTimeoutError);
+  });
+
+  test("name TimeoutError wins only when the signal did not fire (documented precedence)", async () => {
+    const gate = manualDeadline();
     const fetch: FetchLike = async () => {
       const error = new Error("The operation timed out.");
       error.name = "TimeoutError";
@@ -284,9 +380,11 @@ describe("targetRequest", () => {
       op({ id: "GetPets", path: "/pet" }),
       { timeoutMs: 25 },
       fetch,
+      gate.api,
     );
     await expect(attempt).rejects.toThrow(TargetTimeoutError);
     await expect(attempt).rejects.toThrow(/25ms/);
+    expect(gate.signal.aborted).toBe(false);
   });
 
   test("every request init carries a live abort signal and the default is 20s", async () => {

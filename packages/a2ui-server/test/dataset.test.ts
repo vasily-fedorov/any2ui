@@ -99,6 +99,25 @@ describe("dataset store", () => {
     expect(digest.count).toBe(4);
     expect(digest.fields).toEqual(["a", "m", "z"]);
   });
+
+  test("absent params mean the canonical call and refresh it in place", () => {
+    const s = createSessionStore().getOrCreate("s1", "petstore");
+    const first = putResult(s, { operationId: "GetPets", data: [{ id: 1 }] });
+    const second = putResult(s, { operationId: "GetPets", data: [{ id: 2 }, { id: 3 }] });
+    expect(second.key).toBe(first.key);
+    expect(s.datasets.size).toBe(1);
+    expect(resolveRef(s, first.key)!.data).toEqual([{ id: 2 }, { id: 3 }]);
+    expect(second.digest.count).toBe(2);
+  });
+
+  test("fetchedAt comes from the injected clock, not the wall clock", () => {
+    const s = createSessionStore().getOrCreate("s1", "petstore");
+    const fixed = Date.UTC(2020, 0, 2, 3, 4, 5);
+    const result = putResult(s, { operationId: "GetPets", data: [] }, () => fixed);
+    const entity = putEntity(s, { type: "pet", id: "1", data: {} }, () => fixed + 1000);
+    expect(resolveRef(s, result.key)!.fetchedAt).toBe("2020-01-02T03:04:05.000Z");
+    expect(resolveRef(s, entity.key)!.fetchedAt).toBe("2020-01-02T03:04:06.000Z");
+  });
 });
 
 describe("session store", () => {

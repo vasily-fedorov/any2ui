@@ -6,8 +6,17 @@ import type { ResultDigest } from "./types";
 /** How many rows the model may see; the rest stay behind the ref. */
 export const DIGEST_SAMPLE_SIZE = 5;
 
-/** Hex characters kept from the params hash. 32 bits: collision-safe per session. */
+/**
+ * Hex characters kept from the params hash. 8 chars = 32 bits: enough to keep a
+ * session's own queries apart, not a birthday-safe space. Two different param
+ * sets colliding here would overwrite one dataset with the other.
+ */
 const SHORT_HASH_LENGTH = 8;
+
+/** Milliseconds since the epoch; injected so tests never touch the wall clock. */
+export type Clock = () => number;
+
+const defaultClock: Clock = () => Date.now();
 
 export interface PutResultInput {
   operationId: string;
@@ -61,12 +70,19 @@ function digestFor(key: string, operationId: string, data: unknown): ResultDiges
   };
 }
 
-function store(session: SessionState, key: string, operationId: string, data: unknown, etag?: string): PutOutcome {
+function store(
+  session: SessionState,
+  key: string,
+  operationId: string,
+  data: unknown,
+  clock: Clock,
+  etag?: string,
+): PutOutcome {
   const rows = Array.isArray(data) ? [...data] : undefined;
   const entry: DatasetEntry = {
     key,
     operationId,
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: new Date(clock()).toISOString(),
     data,
     ...(rows === undefined ? {} : { rows }),
     ...(etag === undefined ? {} : { etag }),
@@ -81,11 +97,17 @@ function store(session: SessionState, key: string, operationId: string, data: un
  * response never travels to the prompt: only counts, fields and five samples.
  *
  * The key includes a hash of the call params so two different queries of the
- * same operation keep separate datasets and cannot silently overwrite each other.
+ * same operation keep separate datasets. Absent params mean the canonical call
+ * of the operation, and that is refreshed in place: calling `putResult` twice
+ * without params returns the same key and the second payload replaces the first.
  */
-export function putResult(session: SessionState, input: PutResultInput): PutOutcome {
+export function putResult(
+  session: SessionState,
+  input: PutResultInput,
+  clock: Clock = defaultClock,
+): PutOutcome {
   const key = `result:${input.operationId}:${shortHash(input.params ?? {})}`;
-  return store(session, key, input.operationId, input.data, input.etag);
+  return store(session, key, input.operationId, input.data, clock, input.etag);
 }
 
 /**
@@ -93,9 +115,13 @@ export function putResult(session: SessionState, input: PutResultInput): PutOutc
  * it by type and id without re-fetching. `operationId` in the entry names the
  * collection (`entity:<type>`) so provenance survives; `id` is part of the key.
  */
-export function putEntity(session: SessionState, input: PutEntityInput): PutOutcome {
+export function putEntity(
+  session: SessionState,
+  input: PutEntityInput,
+  clock: Clock = defaultClock,
+): PutOutcome {
   const key = `entity:${input.type}:${input.id}`;
-  return store(session, key, `entity:${input.type}`, input.data);
+  return store(session, key, `entity:${input.type}`, input.data, clock);
 }
 
 /** The dataset behind a ref, or `undefined` when the session never stored it. */

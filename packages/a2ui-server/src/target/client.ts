@@ -5,7 +5,15 @@ import {
   runtimeProcess,
   runtimeURLSearchParams,
 } from "../runtime";
-import type { FetchLike, HeadersLike, QueryParamsLike, RequestInitLike } from "../runtime";
+import type {
+  AbortSignalApi,
+  AbortSignalLike,
+  FetchLike,
+  FetchResponseLike,
+  HeadersLike,
+  QueryParamsLike,
+  RequestInitLike,
+} from "../runtime";
 import type { TargetConfig } from "../config";
 
 export const DEFAULT_TIMEOUT_MS = 20_000;
@@ -85,10 +93,36 @@ function collectHeaders(responseHeaders: HeadersLike): Record<string, string> {
   return headers;
 }
 
-function isAbort(error: unknown): boolean {
+/**
+ * Timeout classification, in this order:
+ *
+ * 1. `signal.aborted` wins outright. The client owns the deadline signal, so if
+ *    it fired, whatever `fetch`/`Response.text()` threw is the consequence of
+ *    our deadline — a `DOMException`, a bare `Error`, or anything else. This is
+ *    what keeps a stalled body and a signal-unaware fetch impl distinguishable.
+ * 2. Only when the signal has not flipped do we fall back to the error's own
+ *    name (`TimeoutError`/`AbortError`): that shape still means "this request
+ *    was aborted" even if the abort came from elsewhere in the stack.
+ *
+ * Anything else is a transport failure and propagates untouched: a real network
+ * error must never be relabelled as a timeout.
+ */
+function isTimeout(error: unknown, signal: AbortSignalLike): boolean {
+  if (signal.aborted) return true;
   if (typeof error !== "object" || error === null) return false;
   const name = (error as { name?: unknown }).name;
   return name === "TimeoutError" || name === "AbortError";
+}
+
+function rethrowClassified(
+  error: unknown,
+  signal: AbortSignalLike,
+  method: string,
+  path: string,
+  timeoutMs: number,
+): never {
+  if (isTimeout(error, signal)) throw new TargetTimeoutError(method, path, timeoutMs);
+  throw error;
 }
 
 /**
@@ -109,6 +143,7 @@ export async function targetRequest(
   op: OperationDescriptor,
   options: TargetRequestOptions,
   fetchImpl: FetchLike = runtimeFetch,
+  signalFactory: AbortSignalApi = runtimeAbortSignal,
 ): Promise<TargetResponse> {
   const params = options.params ?? {};
   const declared = new Map(op.parameters.map((parameter) => [parameter.name, parameter]));
@@ -170,22 +205,23 @@ export async function targetRequest(
   const url = `${base}${path.startsWith("/") ? path : `/${path}`}${query.length > 0 ? `?${query}` : ""}`;
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const signal = signalFactory.timeout(timeoutMs);
   const init: RequestInitLike = {
     method,
     headers,
-    signal: runtimeAbortSignal.timeout(timeoutMs),
+    signal,
     ...(body === undefined ? {} : { body }),
   };
 
-  let response;
+  let response: FetchResponseLike;
+  let text: string;
   try {
     response = await fetchImpl(url, init);
+    text = await response.text();
   } catch (error) {
-    if (isAbort(error)) throw new TargetTimeoutError(method, path, timeoutMs);
-    throw error;
+    rethrowClassified(error, signal, method, path, timeoutMs);
   }
 
-  const text = await response.text();
   let json: unknown = undefined;
   if (text.length > 0) {
     try {
