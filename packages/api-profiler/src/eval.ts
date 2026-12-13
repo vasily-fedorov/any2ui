@@ -9,12 +9,12 @@
  * and returns a report. The CLI at the bottom of this file wires the real
  * gateway; the tests never touch a socket.
  */
-import { ApiProfileSchema } from "@a2ui/shared-protocol";
+import { ApiProfileSchema, checkProfileInvariants } from "@a2ui/shared-protocol";
 import type { ApiProfile } from "@a2ui/shared-protocol";
 import { parseSpec } from "@a2ui/shared-protocol/openapi";
 import type { OperationInput } from "@a2ui/shared-protocol/openapi";
 import { parse as parseYaml } from "yaml";
-import { extractJson, createOpenAiLlm } from "./llm";
+import { extractJson, createOpenAiLlm, NON_JSON_REPLY_PREFIX } from "./llm";
 import { loadSpecText } from "./load-spec";
 import { runtimeProcess, bunRuntime } from "./runtime";
 import { anchorAt, findWorkspaceRoot } from "./workspace-root";
@@ -247,7 +247,10 @@ export async function runEval(input: {
     try {
       raw = await input.complete(prompt);
     } catch (error) {
-      skipped.push({ question: question.q, reason: shortReason((error as Error).message) });
+      // Not every throw is an `Error`: a stub or a rejected string must still cost
+      // one question, not the whole suite.
+      const reason = error instanceof Error ? error.message : String(error);
+      skipped.push({ question: question.q, reason: shortReason(reason) });
       continue;
     }
 
@@ -458,6 +461,9 @@ interface EvalCliOptions {
   baseUrl: string;
 }
 
+/** Every flag `parseEvalArgs` understands; anything else is a caller mistake. */
+const KNOWN_FLAGS: ReadonlySet<string> = new Set(["target", "questions", "model", "base-url"]);
+
 const DEFAULT_MODEL = "deepseek-flash";
 const DEFAULT_BASE_URL = "http://localhost:4000/v1";
 
@@ -474,6 +480,9 @@ function parseEvalArgs(argv: readonly string[]): EvalCliOptions {
       dumpPrompt = true;
       continue;
     }
+    // A misspelled flag must not be stored and ignored: `--question evals/x.jsonl`
+    // would otherwise score the default suite and label the result with it.
+    if (!KNOWN_FLAGS.has(name)) throw new Error(`eval: unknown flag --${name}`);
     const value = argv[index + 1];
     if (value === undefined) throw new Error(`eval: flag --${name} takes one value`);
     flags.set(name, value);
@@ -499,6 +508,22 @@ interface FileConfig {
   allow: { methods: string[]; paths: string[] };
 }
 
+/**
+ * A `string[]`, or a named error for the first entry that is not a string.
+ *
+ * `filter` would quietly build a menu from the entries that happened to be valid,
+ * while the server's strict config schema refuses the file outright — so a typo
+ * would show up as a smaller eval menu rather than as the broken config it is.
+ */
+function strictStrings(value: unknown[], name: string, path: string): string[] {
+  return value.map((entry, index) => {
+    if (typeof entry !== "string") {
+      throw new Error(`eval: ${path}: ${name}[${index}] is not a string`);
+    }
+    return entry;
+  });
+}
+
 /** The three fields the harness needs from `config/<id>.yaml`, validated by hand. */
 function readFileConfig(text: string, path: string): FileConfig {
   const parsed: unknown = parseYaml(text);
@@ -517,8 +542,8 @@ function readFileConfig(text: string, path: string): FileConfig {
     openapi,
     ...(profile === undefined ? {} : { profile }),
     allow: {
-      methods: methods.filter((entry): entry is string => typeof entry === "string"),
-      paths: paths.filter((entry): entry is string => typeof entry === "string"),
+      methods: strictStrings(methods, "allow.methods", path),
+      paths: strictStrings(paths, "allow.paths", path),
     },
   };
 }
@@ -529,6 +554,33 @@ async function readTextOrThrow(path: string, what: string): Promise<string> {
   } catch {
     throw new Error(`eval: ${what} not found: ${path}`);
   }
+}
+
+/**
+ * Whether a run met the acceptance bar — and whether it measured it at all.
+ *
+ * The accuracy formula from the brief divides by the questions that answered, which
+ * is right for a per-question score and wrong for a bar: "9 of 16 right, 7 gateway
+ * faults" would read as 100% and certify an acceptance target nobody met. A run
+ * with any skip therefore reports `not-measured`, never a pass.
+ */
+export type BarVerdict =
+  | { kind: "pass" }
+  | { kind: "fail" }
+  | { kind: "not-measured"; skipped: number; total: number };
+
+export function barVerdict(report: EvalReport): BarVerdict {
+  if (report.skipped.length > 0) {
+    return { kind: "not-measured", skipped: report.skipped.length, total: report.total };
+  }
+  return report.accuracy >= EVAL_BAR ? { kind: "pass" } : { kind: "fail" };
+}
+
+/** One line for the CLI, spelling out why a run was not measured. */
+export function describeVerdict(verdict: BarVerdict): string {
+  return verdict.kind === "not-measured"
+    ? `not measured (${verdict.skipped} of ${verdict.total} questions skipped)`
+    : verdict.kind;
 }
 
 function percent(accuracy: number): string {
@@ -554,6 +606,19 @@ async function main(argv: readonly string[]): Promise<number> {
     const text = await readTextOrThrow(profilePath, "target profile");
     try {
       profile = ApiProfileSchema.parse(JSON.parse(text));
+      // The server refuses to start on a profile that drifted from its spec
+      // (`profile/load.ts` → `checkProfileInvariants`), so an eval that accepted one
+      // would measure a menu production never offers: orphaned descriptions, or a
+      // tool the model can see here and not there.
+      const violations = checkProfileInvariants(
+        profile,
+        operations.map((operation) => operation.id),
+      );
+      if (violations.length > 0) {
+        throw new Error(
+          `eval: ${profilePath} does not match the spec: ${violations.slice(0, 5).join("; ")}`,
+        );
+      }
     } catch (error) {
       throw new Error(`eval: ${profilePath} failed validation: ${(error as Error).message.slice(0, 200)}`);
     }
@@ -597,24 +662,27 @@ async function main(argv: readonly string[]): Promise<number> {
       try {
         return JSON.stringify(await llm.completeJson<unknown>(prompt.system, prompt.user));
       } catch (error) {
-        const message = (error as Error).message;
-        // `createOpenAiLlm` prefixes transport faults with `llm <status>:`. Those
-        // mean the gateway is unreachable, so the question is skipped. Anything
-        // else (a 200 whose body was prose) is a reply the harness must score,
-        // so it is handed over as the non-JSON text it is and becomes `got: null`.
-        if (/^llm \d{3}: /.test(message)) throw error;
-        return message;
+        const message = error instanceof Error ? error.message : String(error);
+        // A non-JSON payload is the model *answering* in prose: score it, so it
+        // becomes `got: null` and a failure. Every other fault — an HTTP status, a
+        // refused connection, a timeout — has no reply at all and must skip the
+        // question instead of being counted as sixteen wrong answers.
+        if (message.startsWith(NON_JSON_REPLY_PREFIX)) return message;
+        throw error;
       }
     },
   });
 
+  const verdict = barVerdict(report);
+  const answered = report.total - report.skipped.length;
   const lines = [
     `target: ${options.target}`,
     `model: ${options.model} at ${options.baseUrl}, temperature 0`,
     `questions: ${report.total}`,
+    `answered: ${answered}`,
     `correct: ${report.correct}`,
-    `accuracy: ${report.accuracy.toFixed(3)} (${percent(report.accuracy)})`,
-    `bar: ${(EVAL_BAR * 100).toFixed(0)}% -> ${report.accuracy >= EVAL_BAR ? "pass" : "fail"}`,
+    `accuracy: ${report.accuracy.toFixed(3)} (${percent(report.accuracy)} of the answered questions)`,
+    `bar: ${(EVAL_BAR * 100).toFixed(0)}% -> ${describeVerdict(verdict)}`,
     `skipped: ${report.skipped.length}`,
   ];
   for (const skip of report.skipped) {
@@ -630,7 +698,9 @@ async function main(argv: readonly string[]): Promise<number> {
     );
   }
   runtimeProcess.stdout.write(`${lines.join("\n")}\n`);
-  return 0;
+  // Non-zero unless the bar was actually met: a CI gate cannot read prose, and
+  // "not measured" must never look like success to one.
+  return verdict.kind === "pass" ? 0 : 1;
 }
 
 /**

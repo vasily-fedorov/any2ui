@@ -70,6 +70,17 @@ export function extractJson(raw: string): { value: unknown; extracted: boolean }
   }
 }
 
+/**
+ * The one error that means the model *answered*: its content was not JSON.
+ *
+ * Everything else the client can throw — an HTTP status, a refused connection, a
+ * timeout, a malformed response envelope — is a gateway fault with no reply to
+ * score. The eval CLI has to tell those apart, because a fault is a skipped
+ * question while a non-JSON reply is a wrong answer, and conflating them either
+ * hides a broken model behind skips or blames the model for a dead gateway.
+ */
+export const NON_JSON_REPLY_PREFIX = "llm returned non-JSON payload:";
+
 class LlmRequestError extends Error {
   override name = "LlmRequestError";
   constructor(
@@ -164,7 +175,7 @@ export function createOpenAiLlm(cfg: OpenAiLlmConfig): Llm {
     const content = payload.choices?.[0]?.message?.content ?? "";
     const parsed = extractJson(content);
     if (parsed === undefined) {
-      throw new Error(`llm returned non-JSON payload: ${content.slice(0, 200)}`);
+      throw new Error(`${NON_JSON_REPLY_PREFIX} ${content.slice(0, 200)}`);
     }
     if (parsed.extracted) usage.braceExtractionUsed = true;
     return { content, parsed };

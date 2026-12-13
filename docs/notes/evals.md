@@ -16,9 +16,18 @@ operations, unchanged.
 `correct` requires the reply to name the expected operation exactly once. A
 reply naming two tools is wrong even when one is right, because the server would
 have executed one arbitrary call. A reply with no JSON, or naming a tool outside
-the menu, is `got: null`. `accuracy = correct / (total - skipped.length)`, where
-`skipped` holds questions a gateway fault prevented from being answered at all;
-an all-skipped run reports `0`, never `NaN`.
+the menu, is `got: null`.
+
+`skipped` holds questions a gateway fault prevented from being answered at all —
+an HTTP failure, a refused connection, a timeout. A model that answers in prose is
+*not* skipped: that is a wrong answer and is scored as one.
+
+`accuracy = correct / (total - skipped.length)`, and an all-skipped run reports
+`0`, never `NaN`. That number is a per-question rate, so the CLI does **not**
+compare it against the bar when anything was skipped: `bar -> not measured (N of
+M questions skipped)`, and the process exits non-zero. The alternative is the
+misreport this rule exists to prevent — "9 of 16 answered, all right" computes to
+`accuracy 1.000`, which would certify a 90 % acceptance bar that nobody measured.
 
 Every expectation is validated against the menu before the first request. An
 unknown expectation is a hard error naming it: a typo in a suite is not a
@@ -42,12 +51,16 @@ request reaches the target.
 target: petstore
 model: deepseek-flash at http://localhost:4000/v1, temperature 0
 questions: 16
+answered: 16
 correct: 16
-accuracy: 1.000 (100.0%)
+accuracy: 1.000 (100.0% of the answered questions)
 bar: 90% -> pass
 skipped: 0
 failures: 0
 ```
+
+The exit code is `0` only on `bar -> pass`. `not measured` and `fail` both exit
+non-zero, so a CI gate reads the verdict instead of parsing prose.
 
 `total 16 / correct 16 / accuracy 1.000`. No failures, so there is no failure
 list to record. A second run of the same command reproduced 16/16, and neither

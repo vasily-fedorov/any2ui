@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evalMenu, loadQuestions, runEval } from "../src/eval";
+import { barVerdict, evalMenu, loadQuestions, runEval } from "../src/eval";
 import { parseSpec as parseSpecForTest } from "@a2ui/shared-protocol/openapi";
 import type { EvalTool } from "../src/eval";
 
@@ -391,6 +391,45 @@ describe("evalMenu", () => {
     };
   }
 
+  test("служебный путь отбрасывается: openapi.json и auth-сегмент", () => {
+    // The sharpest unpinned rule: without it the model would see `/openapi.json`
+    // and `/auth/logout`, a menu richer than production offers.
+    const menu = evalMenu({
+      operations: [
+        operation("OpenApi", "GET", "/openapi.json"),
+        operation("Logout", "GET", "/auth/logout"),
+        operation("Kept", "GET", "/pet"),
+      ],
+      allow: openAllow,
+    });
+    expect(menu.map((tool) => tool.name)).toEqual(["Kept"]);
+  });
+
+  test("статус служебный только как последний сегмент, без {param} перед ним и не глубже трёх", () => {
+    // Verified against the real `classifyOperations`: `/orders/{id}/status` stays
+    // business (a status *of* a record is data), while a bare `/status` is liveness.
+    const menu = evalMenu({
+      operations: [
+        operation("Terminal", "GET", "/orders/{id}/status"),
+        operation("Deep", "GET", "/a/b/c/d/status"),
+        operation("Bare", "GET", "/status"),
+      ],
+      allow: openAllow,
+    });
+    expect(menu.map((tool) => tool.name)).toEqual(["Terminal", "Deep"]);
+  });
+
+  test("длинное описание обрезается до 300 символов с многоточием", () => {
+    const long = "слово ".repeat(80);
+    const menu = evalMenu({
+      operations: [operation("Long", "GET", "/long", long, long)],
+      allow: openAllow,
+    });
+    const description = menu[0]?.description ?? "";
+    expect(description.length).toBeLessThanOrEqual(300);
+    expect(description.endsWith("…")).toBe(true);
+  });
+
   test("liveness-путь не попадает в меню", () => {
     const menu = evalMenu({
       operations: [operation("Health", "GET", "/health"), operation("Ping", "GET", "/api/v3/status")],
@@ -457,6 +496,46 @@ describe("evalMenu", () => {
     const menu = evalMenu({ operations, profile: profileValue, allow: openAllow });
     const profileIds = Object.keys(profileValue?.operations ?? {});
     expect(menu.map((tool) => tool.name).sort()).toEqual([...profileIds].sort());
+  });
+});
+
+describe("barVerdict", () => {
+  const report = (over: { correct: number; total: number; skipped: number }) => ({
+    targetId: "t",
+    total: over.total,
+    correct: over.correct,
+    accuracy: over.total - over.skipped === 0 ? 0 : over.correct / (over.total - over.skipped),
+    failures: [],
+    skipped: Array.from({ length: over.skipped }, (_, index) => ({
+      question: `q${index}`,
+      reason: "gateway",
+    })),
+  });
+
+  test("a full run at or above the bar passes", () => {
+    expect(barVerdict(report({ correct: 16, total: 16, skipped: 0 }))).toEqual({ kind: "pass" });
+  });
+
+  test("a full run below the bar fails", () => {
+    expect(barVerdict(report({ correct: 14, total: 16, skipped: 0 }))).toEqual({ kind: "fail" });
+  });
+
+  test("a run with any skip is not measured, even at 100% of what answered", () => {
+    // 9 of 16 answered, all right: the per-question accuracy is 1.0, and certifying
+    // the target's acceptance bar from that is the misreport this guards against.
+    expect(barVerdict(report({ correct: 9, total: 16, skipped: 7 }))).toEqual({
+      kind: "not-measured",
+      skipped: 7,
+      total: 16,
+    });
+  });
+
+  test("all-skipped is not measured rather than a pass on zero questions", () => {
+    expect(barVerdict(report({ correct: 0, total: 16, skipped: 16 }))).toEqual({
+      kind: "not-measured",
+      skipped: 16,
+      total: 16,
+    });
   });
 });
 
