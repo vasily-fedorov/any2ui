@@ -106,7 +106,12 @@ function asNumber(value: unknown): number | null {
  */
 export function compareCells(left: unknown, right: unknown, type: ColumnType = "text"): number {
   if (left === right) return 0;
-  if (left === undefined || left === null) return 1;
+  // Both nullish is `0`, not "left is greater": returning 1 in each direction would
+  // make the comparator non-antisymmetric, which is a comparator bug even when the
+  // two cells render identically.
+  if (left === undefined || left === null) {
+    return right === undefined || right === null ? 0 : 1;
+  }
   if (right === undefined || right === null) return -1;
   if (type === "number" || type === "currency") {
     const leftNumber = asNumber(left);

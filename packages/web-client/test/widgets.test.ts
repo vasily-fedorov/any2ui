@@ -127,5 +127,12 @@ describe("DataTable column comparator", () => {
     expect(compareCells(5, null, "number")).toBe(-1);
     expect(compareCells(undefined, undefined, "number")).toBe(0);
   });
+
+  test("two missing values compare equal, whatever their kind", () => {
+    // `null` and `undefined` are different values but the same absence: a comparator
+    // that says each is greater than the other is not antisymmetric.
+    expect(compareCells(null, undefined, "text")).toBe(0);
+    expect(compareCells(undefined, null, "text")).toBe(0);
+  });
 });
 });
