@@ -37,6 +37,15 @@ export function SurfaceView({ messages, onAction, runtime }: SurfaceViewProps) {
   const [surfaces, setSurfaces] = useState<SurfaceModel<ReactCatalogComponent>[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const applied = useRef<readonly ProcessableMessage[]>([]);
+  /**
+   * Indices of messages the processor rejected.
+   *
+   * One malformed part must cost one update, not the session. Skipping the
+   * offending message by index lets every later turn apply — the reducer's list is
+   * append-only, so an index stays valid — while retrying it in place would throw
+   * on every render and leave the surface permanently blank.
+   */
+  const skipped = useRef<ReadonlySet<number>>(new Set());
 
   useEffect(() => {
     injectBasicCatalogStyles();
@@ -56,24 +65,38 @@ export function SurfaceView({ messages, onAction, runtime }: SurfaceViewProps) {
       messages.length >= seen.length && seen.every((message, index) => message === messages[index]);
     if (!isExtension) {
       applied.current = [];
+      skipped.current = new Set();
       // The old processor owns surfaces that would collide with the replayed
       // `createSurface`; dropping it hands the whole list to a fresh one.
       processor.dispose();
       setProcessor(new MessageProcessor<ReactCatalogComponent>([appCatalog], onAction));
       return;
     }
-    const pending = messages.slice(seen.length);
-    if (pending.length === 0) return;
-    try {
-      processor.processMessages(pending);
-      applied.current = messages;
-      setFailure(null);
-    } catch (error) {
-      // A rejected message must not take the whole workspace down: the chat
-      // stays usable and the reason stays visible.
-      applied.current = [];
-      setFailure(error instanceof Error ? error.message : String(error));
+    if (messages.length === seen.length) return;
+
+    // Applied one message at a time: a message is the smallest unit the processor
+    // can reject, and isolating it is what lets the rest of the list through.
+    const nextSeen: ProcessableMessage[] = [...seen];
+    const nextSkipped = new Set(skipped.current);
+    let rejected: string | null = null;
+    for (let index = seen.length; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message === undefined) continue;
+      if (!nextSkipped.has(index)) {
+        try {
+          processor.processMessages([message]);
+        } catch (error) {
+          nextSkipped.add(index);
+          rejected = error instanceof Error ? error.message : String(error);
+        }
+      }
+      nextSeen.push(message);
     }
+    applied.current = nextSeen;
+    skipped.current = nextSkipped;
+    // A rejected message must not take the workspace down: the chat stays usable,
+    // the reason stays visible, and the next turn still applies.
+    setFailure(rejected);
   }, [processor, messages, onAction]);
 
   return (

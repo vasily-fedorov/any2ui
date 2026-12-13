@@ -20,6 +20,17 @@ export interface WorkspaceState {
   goals: DataGoalsPart["data"] | null;
   health: DataHealthPart["data"] | null;
   notice: { kind: "error"; message: string } | null;
+  /** Content key of the notice on screen, so a replay of the same part is a no-op. */
+  noticeKey: string | null;
+  /**
+   * Notices the user dismissed, by content key.
+   *
+   * The history path replays every data part on each `messages` change, so
+   * remembering only `notice: null` would resurrect a dismissed banner on the next
+   * turn. The key is what makes dismissal outlive the replay without hiding a
+   * *different* failure later.
+   */
+  dismissedNotices: ReadonlySet<string>;
   appliedSurfaceParts: ReadonlySet<string>;
 }
 
@@ -28,11 +39,18 @@ export const initialWorkspaceState: WorkspaceState = {
   goals: null,
   health: null,
   notice: null,
+  noticeKey: null,
+  dismissedNotices: new Set(),
   appliedSurfaceParts: new Set(),
 };
 
 export type WorkspaceAction =
-  | { type: "part"; part: ServerDataPart }
+  /**
+   * `replay` marks a part re-dispatched from `message.parts` rather than received
+   * live. Only the notice case cares: a dismissal must survive the replay, while a
+   * *new* failure with identical text is a new event and must still be shown.
+   */
+  | { type: "part"; part: ServerDataPart; replay?: boolean }
   | { type: "dismiss-notice" }
   | { type: "reset" };
 
@@ -87,8 +105,12 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
   switch (action.type) {
     case "reset":
       return initialWorkspaceState;
-    case "dismiss-notice":
-      return state.notice === null ? state : { ...state, notice: null };
+    case "dismiss-notice": {
+      if (state.notice === null) return state;
+      const dismissed = new Set(state.dismissedNotices);
+      if (state.noticeKey !== null) dismissed.add(state.noticeKey);
+      return { ...state, notice: null, noticeKey: null, dismissedNotices: dismissed };
+    }
     case "part": {
       const part = action.part;
       switch (part.type) {
@@ -113,9 +135,11 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         case "data-health":
           return { ...state, health: part.data };
         case "data-notice": {
+          const key = stableStringify(part.data);
+          if (action.replay === true && state.dismissedNotices.has(key)) return state;
+          if (state.noticeKey === key) return state;
           const next = { kind: part.data.kind, message: part.data.message } as const;
-          if (state.notice !== null && state.notice.message === next.message) return state;
-          return { ...state, notice: next };
+          return { ...state, notice: next, noticeKey: key };
         }
       }
     }

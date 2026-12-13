@@ -1,4 +1,5 @@
 import { createComponentImplementation } from "@a2ui/react";
+import { CommonSchemas } from "@a2ui/web_core/v1_0";
 import type { ReactNode } from "react";
 import { z } from "zod";
 import { displayValue, toneText, type Tone } from "./logic";
@@ -24,13 +25,12 @@ const ChildListSchema = z.union([
 const RecordCardApi = {
   name: "RecordCard",
   schema: z.object({
-    title: z.union([
-      z.string(),
-      z.object({ "@path": z.string() }),
-    ]),
-    subtitle: z
-      .union([z.string(), z.object({ "@path": z.string() })])
-      .optional(),
+    // `CommonSchemas.DynamicString` is the server's `DynamicString`: string,
+    // data binding, or function call. A narrower union here would pass the
+    // server's validator and then reject the message on the client, which kills
+    // the whole surface rather than one prop.
+    title: CommonSchemas.DynamicString,
+    subtitle: CommonSchemas.DynamicString.optional(),
     fields: z.array(FieldSchema),
     sections: z
       .array(

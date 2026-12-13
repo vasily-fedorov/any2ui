@@ -45,4 +45,38 @@ describe("catalog document", () => {
       expect(keys).not.toContain("component");
     }
   });
+
+describe("bindable props accept everything the server validates", () => {
+  /**
+   * The server's `DynamicString` is `string | {"@path"} | {"@call", args}`, and its
+   * validator accepts a function call. A client schema narrower than that rejects a
+   * legal message, and `processMessages` then throws — one prop takes the whole
+   * surface down. `{"@call": "required", "args": {...}}` is a real server-legal
+   * shape, verified against `validateLayout`.
+   */
+  test("RecordCard.title accepts a server-legal function call", () => {
+    const schema = appCatalog.components.get("RecordCard")?.schema;
+    if (schema === undefined) throw new Error("RecordCard is not registered");
+    const parsed = schema.safeParse({
+      title: { "@call": "required", args: { value: "x" } },
+      fields: [{ label: "Name", value: "doggie" }],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  test("RecordCard.title still rejects a value the server would reject", () => {
+    const schema = appCatalog.components.get("RecordCard")?.schema;
+    if (schema === undefined) throw new Error("RecordCard is not registered");
+    const parsed = schema.safeParse({ title: 42, fields: [] });
+    expect(parsed.success).toBe(false);
+  });
+
+  test("DataTable.rows accepts both the array and the binding branch", () => {
+    const schema = appCatalog.components.get("DataTable")?.schema;
+    if (schema === undefined) throw new Error("DataTable is not registered");
+    const columns = [{ key: "name", label: "Name" }];
+    expect(schema.safeParse({ columns, rows: [{ name: "Cat 1" }] }).success).toBe(true);
+    expect(schema.safeParse({ columns, rows: { "@path": "/datasets/x/rows" } }).success).toBe(true);
+  });
+});
 });

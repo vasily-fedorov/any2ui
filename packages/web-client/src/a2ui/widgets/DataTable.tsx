@@ -68,6 +68,13 @@ function useStable<T>(value: T): T {
   return next.value;
 }
 
+/** TanStack's built-ins that match the column types the catalog declares. */
+function sortFnFor(type: ColumnType | undefined): "alphanumeric" | "datetime" | "basic" {
+  if (type === "number" || type === "currency") return "basic";
+  if (type === "date") return "datetime";
+  return "alphanumeric";
+}
+
 export const DataTable = createComponentImplementation(DataTableApi, ({ props, context }) => {
   const rows = useStable(resolveRows(props.rows));
   const columnSpecs = useStable(props.columns);
@@ -81,7 +88,10 @@ export const DataTable = createComponentImplementation(DataTableApi, ({ props, c
         accessorFn: (row: Row) => row[column.key],
         header: column.label,
         enableSorting: true,
-        sortingFn: "alphanumeric",
+        // A numeric or date column sorted alphanumerically puts "10" before "9",
+        // which reads as a bug in the table rather than in the sort. The declared
+        // column type is the only signal the surface gives, so it decides.
+        sortingFn: sortFnFor(column.type),
         cell: (info) => {
           const formatted = formatCell(info.getValue(), column.type as ColumnType | undefined);
           if (typeof formatted === "string") {
@@ -109,7 +119,9 @@ export const DataTable = createComponentImplementation(DataTableApi, ({ props, c
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getRowId: (row, index) => String(row[rowAction?.idField ?? "id"] ?? index),
+    // Rows can share an id (two datasets, a duplicated sample): a bare id would
+    // hand TanStack two rows with one key, so the index disambiguates it.
+    getRowId: (row, index) => `${String(row[rowAction?.idField ?? "id"] ?? "row")}:${index}`,
   });
 
   if (rows.length === 0) {

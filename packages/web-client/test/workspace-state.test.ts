@@ -120,4 +120,50 @@ describe("surface reducer", () => {
     expect(workspaceReducer(withNotice, { type: "part", part: notice })).toBe(withNotice);
     expect(workspaceReducer(withNotice, { type: "dismiss-notice" }).notice).toBeNull();
   });
+
+  test("a dismissed notice stays dismissed when the history replays it", () => {
+    const notice: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "provider failed" },
+    };
+    const dismissed = workspaceReducer(apply([notice]), { type: "dismiss-notice" });
+    expect(dismissed.notice).toBeNull();
+    // The history effect re-dispatches every part on each `messages` change, so a
+    // reducer that remembered only `notice: null` would bring this banner back on
+    // the next turn — exactly the failure the brief calls the only visible path.
+    expect(
+      workspaceReducer(dismissed, { type: "part", part: notice, replay: true }).notice,
+    ).toBeNull();
+  });
+
+  test("a new live failure is shown even when an identical one was dismissed", () => {
+    const notice: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "provider failed" },
+    };
+    const dismissed = workspaceReducer(apply([notice]), { type: "dismiss-notice" });
+    // Same text, new event: the user dismissed the old banner, not this failure.
+    expect(workspaceReducer(dismissed, { type: "part", part: notice }).notice?.message).toBe(
+      "provider failed",
+    );
+  });
+
+  test("a different notice still shows after another was dismissed", () => {
+    const first: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "provider failed" },
+    };
+    const second: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "the target refused the action" },
+    };
+    const dismissed = workspaceReducer(apply([first]), { type: "dismiss-notice" });
+    expect(workspaceReducer(dismissed, { type: "part", part: second }).notice?.message).toBe(
+      "the target refused the action",
+    );
+  });
 });

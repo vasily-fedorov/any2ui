@@ -60,7 +60,7 @@ export default function Page() {
   useEffect(() => {
     for (const message of messages) {
       for (const part of message.parts) {
-        if (isDataUIPart(part)) dispatch({ type: "part", part });
+        if (isDataUIPart(part)) dispatch({ type: "part", part, replay: true });
       }
     }
   }, [messages]);
@@ -101,7 +101,7 @@ export default function Page() {
       });
       for await (const message of readUIMessageStream<ServerUIMessage>({ stream })) {
         for (const part of message.parts) {
-          if (isDataUIPart(part)) dispatch({ type: "part", part });
+          if (isDataUIPart(part)) dispatch({ type: "part", part, replay: true });
         }
       }
     } catch (failure) {
@@ -242,7 +242,12 @@ export default function Page() {
             busy={busy}
             notice={state.notice?.message ?? null}
             transportError={error?.message ?? null}
-            onDismissNotice={() => dispatch({ type: "dismiss-notice" })}
+            onDismiss={() => {
+              dispatch({ type: "dismiss-notice" });
+              // `transportError` is the hook's own state, not a data part, so the
+              // reducer cannot clear it.
+              chat.clearError();
+            }}
           />
         </section>
 
@@ -257,7 +262,12 @@ export default function Page() {
           busy={busy}
           notice={state.notice?.message ?? null}
           transportError={error?.message ?? null}
-          onDismissNotice={() => dispatch({ type: "dismiss-notice" })}
+          onDismiss={() => {
+            dispatch({ type: "dismiss-notice" });
+            // `transportError` is the hook's own state, not a data part, so the
+            // reducer cannot clear it.
+            chat.clearError();
+          }}
         />
       </div>
     </div>

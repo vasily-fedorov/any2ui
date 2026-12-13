@@ -7,10 +7,17 @@ interface ComposerProps {
   busy: boolean;
   notice: string | null;
   transportError: string | null;
-  onDismissNotice: () => void;
+  /**
+   * Dismisses whatever the banner is currently showing.
+   *
+   * The banner has two sources — a `data-notice` part and the hook's own transport
+   * error — and a single "Dismiss the notice" action only clears the first, which
+   * would leave the button inert exactly on a transport failure.
+   */
+  onDismiss: () => void;
 }
 
-export function Composer({ onSend, busy, notice, transportError, onDismissNotice }: ComposerProps) {
+export function Composer({ onSend, busy, notice, transportError, onDismiss }: ComposerProps) {
   const [text, setText] = useState("");
   // Two composers exist at once (desktop rail and small-screen bar); a constant
   // id would duplicate in the DOM and break label targeting.
@@ -40,7 +47,7 @@ export function Composer({ onSend, busy, notice, transportError, onDismissNotice
           <p className="text-xs leading-relaxed text-danger">{banner}</p>
           <button
             type="button"
-            onClick={onDismissNotice}
+            onClick={onDismiss}
             className="shrink-0 rounded-control px-1.5 text-xs text-muted hover:text-ink"
             aria-label="Dismiss error"
           >
