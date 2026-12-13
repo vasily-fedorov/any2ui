@@ -57,3 +57,40 @@ export {
   targetRequest,
 } from "./target/client";
 export type { TargetRequestOptions, TargetResponse } from "./target/client";
+export { componentReference, renderLayoutDescription } from "./render/reference";
+export { metricsPath, recordTurn } from "./metrics";
+export type { RenderMode, TurnMetric } from "./metrics";
+export { RENDER_LAYOUT_TOOL, runTurn, sessionDigests } from "./orchestrator/chat";
+export type {
+  LlmChatMessage,
+  LlmEvent,
+  LlmRequest,
+  LlmStream,
+  LlmToolSpec,
+  LlmUsage,
+  StreamChunk,
+  TargetRequestImpl,
+  TurnContext,
+  TurnMessage,
+} from "./orchestrator/chat";
+export {
+  DEFAULT_LLM_BASE_URL,
+  createGatewayLlmStream,
+  gatewayConfigFromEnv,
+  injectStreamUsage,
+  toLlmUsage,
+  toModelMessages,
+  toToolSet,
+  withStreamUsage,
+} from "./llm/gateway";
+export type { GatewayConfig, ProviderFetch } from "./llm/gateway";
+export { HEALTH_NOT_DECLARED, checkHealth, healthPart } from "./target/health";
+export type { HealthSnapshot } from "./target/health";
+export { chunkResponse, toUiChunks } from "./http/stream";
+export type { ServerChunk, ServerDataTypes, ServerUIMessage, StreamResponse } from "./http/stream";
+export { actionOf, actionToTurn, mountAction } from "./http/action";
+export type { ActionEnvelope } from "./http/action";
+export { mountChat } from "./http/chat";
+export type { ChatRequestBody } from "./http/chat";
+export { createServer, defaultDeps, loadTarget } from "./server";
+export type { ServerDeps, TargetBundle } from "./server";

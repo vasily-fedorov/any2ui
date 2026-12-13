@@ -13,6 +13,8 @@ declare module "node:fs" {
   export function readdirSync(path: string): string[];
   export function existsSync(path: string): boolean;
   export function statSync(path: string): { isDirectory(): boolean };
+  export function appendFileSync(path: string, data: string): void;
+  export function mkdirSync(path: string, options: { recursive: boolean }): string | undefined;
 }
 
 declare module "node:path" {
