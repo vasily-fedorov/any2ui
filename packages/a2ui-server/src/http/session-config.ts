@@ -1,5 +1,4 @@
 import type { Hono } from "hono";
-import { listTargets } from "../config";
 import type { SessionState } from "@a2ui/shared-protocol";
 import type { HttpEnv, TargetBundle } from "./context";
 import { jsonError, refreshHealth, sessionIdOf } from "./context";
@@ -11,8 +10,9 @@ import { payloadFrom } from "./health";
  *
  * `/api/chat` rejects a body `targetId` on purpose, so a switch has exactly one
  * door and one set of rules: a caller names an id, never a path. The id is
- * checked against `listTargets()` — the config directory is the allowlist —
- * before the loader ever sees it, so `../../etc/passwd` cannot become a read.
+ * checked against the allowlist the server passes in (`listTargets()`, the config
+ * directory) before the loader ever sees it, so `../../etc/passwd` cannot become a
+ * read.
  */
 
 /** `listTargets()` when the caller did not inject one; the switch must never widen it. */
@@ -29,7 +29,11 @@ function parseSwitchBody(value: unknown): { ok: true; body: SwitchBody } | { ok:
   }
   const record = value as Record<string, unknown>;
   const sessionId = sessionIdOf(value);
-  if (sessionId === undefined) return { ok: false, error: '"sessionId" must be a non-empty string' };
+  // `/api/chat` rejects `""` with this same message; accepting it here would fall
+  // through to "unknown session", which names the wrong problem.
+  if (sessionId === undefined || sessionId.length === 0) {
+    return { ok: false, error: '"sessionId" must be a non-empty string' };
+  }
   const targetId = record["targetId"];
   if (typeof targetId !== "string" || targetId.length === 0) {
     return { ok: false, error: '"targetId" must be a non-empty string' };

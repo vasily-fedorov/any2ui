@@ -243,7 +243,9 @@ interface Harness {
 
 /**
  * A session already holding what a switch must clear: one dataset under
- * petstore, a proposal, a pinned row, an adopted goal and three turns.
+ * petstore, a proposal, a pinned row, an adopted goal, recorded step progress and
+ * three turns. Every field the reset touches is populated here, because a reset
+ * assertion over an already-empty field proves nothing.
  */
 function harness(overrides: Partial<ServerDeps> = {}, activeGoal: string | null = "pets"): Harness {
   const probe = probeFetch();
@@ -254,6 +256,9 @@ function harness(overrides: Partial<ServerDeps> = {}, activeGoal: string | null 
   session.activeGoal = activeGoal;
   session.screenContext.selectedRef = "entity:pet:1";
   session.proposals.set("p1", proposal());
+  // Seeded because the switch must clear it: leaving it at `createSession`'s `{}`
+  // would make the reset assertion below hold no matter what the reset does.
+  session.processProgress = { petstore: [{ title: "Find pets", done: true }] };
   const metrics: string[] = [];
   const app = createServer({
     target: (targetId) => {
@@ -272,11 +277,15 @@ function harness(overrides: Partial<ServerDeps> = {}, activeGoal: string | null 
   return { app, sessions, session, urls: probe.urls, metrics, oldKey: stored.key };
 }
 
-async function switchTo(app: Harness["app"], targetId: unknown): Promise<Response> {
+async function switchTo(
+  app: Harness["app"],
+  targetId: unknown,
+  sessionId: unknown = "s1",
+): Promise<Response> {
   return app.request("/api/session/config", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId: "s1", targetId }),
+    body: JSON.stringify({ sessionId, targetId }),
   });
 }
 
@@ -343,6 +352,16 @@ describe("POST /api/session/config body validation", () => {
     );
   });
 
+  test("an empty sessionId names the field instead of falling through to unknown", async () => {
+    const { app } = harness({ llm: () => llmWithSteps([]).llm });
+    const res = await switchTo(app, "orders", "");
+    expect(res.status).toBe(400);
+    // `/api/chat` says the same thing for the same body; two doors, one message.
+    expect(String(((await res.json()) as Record<string, unknown>)["error"])).toContain(
+      '"sessionId" must be a non-empty string',
+    );
+  });
+
   test("a non-string targetId is a 400, not a lookup", async () => {
     const { app } = harness({ llm: () => llmWithSteps([]).llm });
     const res = await switchTo(app, 7);
@@ -387,7 +406,7 @@ describe("POST /api/session/config allowlist", () => {
   });
 
   test("an allowed target whose spec cannot load is a 404", async () => {
-    const { app } = harness({
+    const { app, sessions, session, oldKey } = harness({
       llm: () => llmWithSteps([]).llm,
       target: (targetId) => {
         if (targetId === "orders") throw new Error("orders.json: file not found");
@@ -399,6 +418,13 @@ describe("POST /api/session/config allowlist", () => {
     expect(String(((await res.json()) as Record<string, unknown>)["error"])).toContain(
       "file not found",
     );
+    // The load happens before the reset precisely so a target that cannot load
+    // leaves the session intact: moving the reset above the load would silently
+    // discard the petstore datasets on a request that answers 404.
+    expect(sessions.get("s1")).toBe(session);
+    expect(session.targetId).toBe("petstore");
+    expect(session.datasets.has(oldKey)).toBe(true);
+    expect(session.turns).toBe(3);
   });
 });
 

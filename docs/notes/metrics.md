@@ -36,12 +36,15 @@ have across turns, so the ratio is evidence about the cache and not about luck.
 
 Turn 1 is **not** a cold start, and the numbers above would be misread as one:
 `var/metrics.jsonl` already held 65 lines with this same `prefixHash` and non-zero
-usage from earlier sessions (the most recent roughly an hour before, ~20.5k hits),
-so the provider still had the prefix from those runs. What this run proves is the
-narrower and more useful thing — that an unchanged prefix keeps being served while
-the variable tail is what gets charged — not how expensive a genuinely first
-request is. To measure a cold start, clear the provider's cache or change the
-prefix (a new model, profile or catalog) first, and expect `cacheHitTokens: 0`.
+usage from earlier sessions — the most recent one with real usage was
+`2026-12-13T17:17:55.249Z` (20480 hits, 3h04m before this run), and the most recent
+same-prefix line of any kind was a *failed* turn at `18:47:04.370Z` with
+`promptTokens: 0` — so the provider still had the prefix from those runs. What this
+run proves is the narrower and more useful thing: an unchanged prefix keeps being
+served while the variable tail is what gets charged. It says nothing about how
+expensive a genuinely first request is. To measure a cold start, clear the
+provider's cache or change the prefix (a new model, profile or catalog) first, and
+expect `cacheHitTokens: 0`.
 
 ## Field glossary
 
@@ -49,14 +52,18 @@ prefix (a new model, profile or catalog) first, and expect `cacheHitTokens: 0`.
 - `sessionId`, `turn` — the session and its 1-based turn counter; a target switch
   resets the counter with the rest of the target-specific state.
 - `targetId`, `model` — the config id and the render model that answered.
-- `prefixHash` — `buildPrompt`'s hash of system + tools + group/process blocks.
-  This is the provider cache key: an unchanged hash across turns is what makes a
-  high `cacheHitTokens` expected rather than surprising.
+- `prefixHash` — `buildPrompt`'s hash of blocks A and B plus the tool schemas
+  (`{a, b, toolSchemas, extraTools}`). Block C (active goal, facts) is part of
+  `system` but deliberately excluded: it changes whenever the goal does, and the
+  hash exists to describe the prefix that does *not*. This is the provider cache
+  key, so an unchanged hash across turns is what makes a high `cacheHitTokens`
+  expected rather than surprising.
 - `profileHash` — content hash of the API profile, or `null` for a target running
   without one; `processHash` — content hash of the compiled processes, or `null`.
 - `promptTokens` — total prompt tokens billed, cached ones included;
   `cacheHitTokens` — the part the provider served from cache; `cacheMissTokens` —
-  `promptTokens - cacheHitTokens`. `completionTokens` is the model's output.
+  `max(0, promptTokens - cacheHitTokens)`, clamped in case a provider reports more
+  hits than prompt tokens. `completionTokens` is the model's output.
 - `ttftMs` — time from turn start to the first *text* delta. `0` means no text
   was streamed before the surface was rendered (turn 2 above went straight to its
   layout call), not an instant response.

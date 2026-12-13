@@ -166,10 +166,16 @@ const RENDER_LAYOUT_SCHEMA: Record<string, unknown> = {
 };
 
 /**
- * Sessions whose `createSurface` has been sent. A session lives in memory for
- * two hours, so the marker does too, and a `WeakSet` drops it with the session.
- * It is not on `SessionState` because that shape is shared protocol, while
- * surface bookkeeping is a server transport detail.
+ * Sessions whose `createSurface` has been sent. A `WeakSet` drops the marker with
+ * the session, so it never outlives the state it describes.
+ *
+ * It is not on `SessionState` because that shape is shared protocol, while surface
+ * bookkeeping is a server transport detail. One consequence to keep in mind since
+ * a switch can retarget a session: the marker spans targets, so the first turn
+ * after a switch sends `updateComponents` for `main` rather than a fresh
+ * `createSurface`. That is correct for a client that keeps its surface across the
+ * switch — the id is the same — and the client's reducer opens a missing surface
+ * itself, which is why a reloaded page still renders.
  */
 const surfaceCreated = new WeakSet<SessionState>();
 
