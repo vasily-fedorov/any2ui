@@ -733,3 +733,299 @@ describe("undoProposal", () => {
     expect(calls[1]?.init.body).toBeUndefined();
   });
 });
+
+/**
+ * Review round 1: a proposal is one confirmation of one request. Executing it
+ * twice must not write twice, and the compensation the human was promised must be
+ * the one that is sent.
+ */
+
+describe("executeProposal: a proposal is single-use", () => {
+  test("a second execute is a conflict and the target sees exactly one write", async () => {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "delivered" }, 200, { etag: '"o-42-v2"' }),
+    );
+
+    const first = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(first.ok).toBe(true);
+
+    const second = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.kind).toBe("conflict");
+    expect(second.message).toContain("already been executed");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("the executed request carries the dataset's etag, never a caller's", async () => {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "delivered" }, 200, { etag: '"o-42-v2"' }),
+    );
+
+    await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.init.headers?.["If-Match"]).toBe('"o-42-v1"');
+  });
+});
+
+describe("undoProposal: a successful undo is final", () => {
+  /** A PATCH that already ran, plus the fetch that saw it. */
+  async function executedPatchAgain() {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "delivered" }, 200, { etag: '"o-42-v2"' }),
+    );
+    const run = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    if (!run.ok) throw new Error(`fixture execute failed: ${run.message}`);
+    return { s, proposal, calls, fetch };
+  }
+
+  test("a second undo refuses and the target sees exactly one compensation", async () => {
+    const { s, proposal, calls, fetch } = await executedPatchAgain();
+
+    const first = await undoProposal({
+      session: s,
+      proposalId: proposal.id,
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    expect(first.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+
+    const second = await undoProposal({
+      session: s,
+      proposalId: proposal.id,
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 2_000,
+    });
+    expect(second.ok).toBe(false);
+    expect(second.message).toContain("undone");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("an executed proposal cannot be executed again after its undo", async () => {
+    const { s, proposal, calls, fetch } = await executedPatchAgain();
+    const undone = await undoProposal({
+      session: s,
+      proposalId: proposal.id,
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    expect(undone.ok).toBe(true);
+    const before = calls.length;
+
+    const again = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 2_000,
+    });
+    expect(again.ok).toBe(false);
+    if (again.ok) return;
+    expect(again.kind).toBe("conflict");
+    expect(calls).toHaveLength(before);
+  });
+});
+
+describe("undoProposal: the compensation body is the confirmed one", () => {
+  const NESTED = op({
+    id: "UpdateShipping",
+    method: "PATCH",
+    path: "/orders/{id}",
+    effect: "update",
+    parameters: [
+      { name: "id", in: "path", required: true, schema: { type: "string" } },
+      { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+    ],
+    bodySchema: { required: [], properties: { shipping: { type: "object" } } },
+  });
+
+  test("mutating the dataset after compose does not change the PATCH undo body", async () => {
+    const s = session();
+    const stored = { id: "o-42", etag: '"o-42-v1"', shipping: { speed: "standard" } };
+    const read = putResult(s, {
+      operationId: "GetOrder",
+      params: { id: "o-42" },
+      data: stored,
+      etag: '"o-42-v1"',
+    });
+    putEntity(s, { type: "order", id: "o-42", data: stored });
+
+    const composed = composeProposal({
+      session: s,
+      op: NESTED,
+      args: { from: { id: read.key }, overrides: { shipping: { speed: "express" } } },
+      operations: [NESTED],
+      now: () => NOW,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...stored, shipping: { speed: "express" } }, 200, { etag: '"o-42-v2"' }),
+    );
+    const executed = await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [NESTED],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(executed.ok).toBe(true);
+
+    stored.shipping.speed = "overnight";
+
+    const undone = await undoProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      cfg: CFG,
+      operations: [NESTED],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    expect(undone.ok).toBe(true);
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ shipping: { speed: "standard" } });
+  });
+
+  test("a PUT undo sends the schema's properties, not the read representation", async () => {
+    const s = session();
+    const putOrder = op({
+      id: "ReplaceOrder",
+      method: "PUT",
+      path: "/orders/{id}",
+      effect: "update",
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "string" } },
+        { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+      ],
+      bodySchema: {
+        required: [],
+        properties: { status: { type: "string" }, note: { type: "string" } },
+      },
+    });
+    const read = putResult(s, {
+      operationId: "UpdateOrder",
+      params: { id: "o-42" },
+      data: { ...ORDER, created_at: "2026-11-07T16:20:00Z" },
+      etag: '"o-42-v1"',
+    });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const composed = composeProposal({
+      session: s,
+      op: putOrder,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [putOrder],
+      now: () => NOW,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    expect(composed.proposal.undoable).toBe(true);
+
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "delivered" }, 200, { etag: '"o-42-v2"' }),
+    );
+    const executed = await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [putOrder],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(executed.ok).toBe(true);
+
+    const undone = await undoProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      cfg: CFG,
+      operations: [putOrder],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    expect(undone.ok).toBe(true);
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ status: "shipped" });
+  });
+});
+
+describe("executeProposal: 403 explains an admin-only operation too", () => {
+  test("adminOnly with no requires is not answered with the generic sentence", async () => {
+    const s = session();
+    const guarded = { ...CREATE_REFUND, adminOnly: true };
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+    const composed = composeProposal({
+      session: s,
+      op: guarded,
+      args: { from: { orderId: "entity:order:o-42" }, overrides: { amount: 1 } },
+      operations: [guarded],
+      now: () => NOW,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+
+    const { fetch } = fakeFetch(() => jsonResponse({}, 403));
+    const result = await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [guarded],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain("insufficient permissions");
+    expect(result.message).not.toBe("the target rejected the request (403)");
+  });
+});

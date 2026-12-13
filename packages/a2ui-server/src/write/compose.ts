@@ -149,6 +149,37 @@ function isHeaderParameter(op: OperationDescriptor, name: string): boolean {
   return op.parameters.some((parameter) => parameter.name === name && parameter.in === "header");
 }
 
+function isIfMatch(name: string): boolean {
+  return name.toLowerCase() === "if-match";
+}
+
+function isContentType(name: string): boolean {
+  return name.toLowerCase() === "content-type";
+}
+
+function headerParameters(op: OperationDescriptor) {
+  return op.parameters.filter((parameter) => parameter.in === "header");
+}
+
+/**
+ * Headers are server-owned: `proposal.headers` is the single source of truth. A
+ * caller-supplied `If-Match` would replace the dataset's ETag and make the
+ * precondition describe a state the human never confirmed, so no argument may
+ * name a header parameter. Compose is the only layer that sees raw args, so the
+ * refusal lands here where the model can correct it rather than as a target 409.
+ */
+function rejectSuppliedHeader(
+  op: OperationDescriptor,
+  name: string,
+  where: string,
+): string | undefined {
+  if (!isHeaderParameter(op, name)) return undefined;
+  return (
+    `"${name}" is a header parameter and must not be supplied in ${where}; ` +
+    "the server derives it from the dataset (If-Match comes from the entity's ETag)"
+  );
+}
+
 /** Dataset keys of the same shape: an `entity:` ref suggests entities, never results. */
 function availableOfSameShape(session: SessionState, key: string): string[] {
   const wanted = key.split(":")[0] ?? "entity";
@@ -225,15 +256,32 @@ interface Resolution {
  * The value `from` intends for one body or parameter name.
  *
  * The exact property wins when the entity has it. Otherwise an `entity:<type>:<id>`
- * ref whose `<id>` is the entity's own `id` yields that `id`: the design's own
- * example maps `orderId` to `entity:order:42`, and an order object has `id`, not
- * `orderId`, so requiring an exact key would make the documented call impossible.
- * Nothing is guessed beyond that: an unknown name stays an error naming the fields.
+ * ref yields that entity's own identifier for the name the identifier is called:
+ * `id`, or `<type>Id` (the design's example maps `orderId` to `entity:order:42`,
+ * and an order object has `id`, not `orderId`). The ref's id segment must equal the
+ * entity's `id`, so a renamed or copied dataset cannot lend another record's
+ * identifier. Nothing else is guessed: a name like `customerId` is a different
+ * field, and inventing it would send a request the human never saw.
  */
-function resolveEntityField(data: Record<string, unknown>, name: string): unknown {
+function singularOrType(type: string): string {
+  return type.endsWith("s") && !type.endsWith("ss") ? type.slice(0, -1) : type;
+}
+
+function resolveEntityField(
+  data: Record<string, unknown>,
+  name: string,
+  refKey: string,
+): unknown {
   const exact = data[name];
   if (exact !== undefined) return exact;
-  if (name === "id" || name.endsWith("Id")) return data["id"];
+
+  const match = /^entity:([^:]+):(.+)$/.exec(refKey);
+  if (match === null) return undefined;
+  const type = match[1] ?? "";
+  const refId = match[2];
+  const ownId = data["id"];
+  if (ownId === undefined || String(ownId) !== refId) return undefined;
+  if (name === "id" || name === `${singularOrType(type)}Id`) return ownId;
   return undefined;
 }
 
@@ -246,14 +294,8 @@ function resolveRefs(
   let entity: Resolution["entity"];
 
   for (const [target, key] of Object.entries(from)) {
-    if (isHeaderParameter(op, target)) {
-      return {
-        ok: false,
-        error:
-          `"${target}" is a header parameter; the server derives it (If-Match from the ` +
-          "dataset entry's ETag) and a model must not supply it",
-      };
-    }
+    const headerError = rejectSuppliedHeader(op, target, "`from`");
+    if (headerError !== undefined) return { ok: false, error: headerError };
     const entry = session.datasets.get(key);
     if (entry === undefined) {
       const available = availableOfSameShape(session, key);
@@ -272,7 +314,7 @@ function resolveRefs(
           "not one entity; compose reads fields from a single object",
       };
     }
-    const value = resolveEntityField(entry.data, target);
+    const value = resolveEntityField(entry.data, target, key);
     if (value === undefined) {
       return {
         ok: false,
@@ -354,17 +396,26 @@ function invalidateFor(
   return [...new Set(stale)];
 }
 
-/** `update`: changed fields only; `create`: every body field; `delete`: the preImage. */
+/**
+ * `update`: changed fields only; `create`: every body field; `delete`: the preImage.
+ *
+ * Both sides are deep-copied. `preImage[field]` is a live reference into the
+ * dataset, so without the copy a later write to that entity would rewrite the diff a
+ * human already confirmed — and the body a PATCH undo sends.
+ */
 function computeDiff(
   op: OperationDescriptor,
   body: Record<string, unknown>,
   preImage: Record<string, unknown> | undefined,
 ): Proposal["diff"] {
-  if (op.effect === "delete") return [{ field: "record", from: preImage, to: null }];
+  if (op.effect === "delete") {
+    if (preImage === undefined) return [{ field: "record", to: null }];
+    return [{ field: "record", from: deepCopy(preImage), to: null }];
+  }
   if (op.effect === "create") {
     return Object.keys(body)
       .sort()
-      .map((field) => ({ field, to: body[field] }));
+      .map((field) => ({ field, to: deepCopy(body[field]) }));
   }
   if (preImage === undefined) return [];
   const diff: Proposal["diff"] = [];
@@ -372,9 +423,38 @@ function computeDiff(
     const from = preImage[field];
     const to = body[field];
     if (JSON.stringify(from) === JSON.stringify(to)) continue;
-    diff.push(from === undefined ? { field, to } : { field, from, to });
+    diff.push(
+      from === undefined
+        ? { field, to: deepCopy(to) }
+        : { field, from: deepCopy(from), to: deepCopy(to) },
+    );
   }
   return diff;
+}
+
+/**
+ * The body a `PUT` undo would send, or `null` when it cannot be honest.
+ *
+ * A `PUT` replaces the resource, so the compensation is the previous state — but
+ * the previous *write* representation, not the read representation: a read also
+ * carries `etag`, `created_at`, `id` and nested collections, and a schema with
+ * `additionalProperties: false` rejects them. Picking exactly the schema's own
+ * properties and re-validating the result is the only way to promise an undo that
+ * will not fail after the human was told it was available.
+ */
+export function putUndoBody(
+  op: OperationDescriptor,
+  preImage: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const properties = op.bodySchema?.properties;
+  if (properties === undefined) return deepCopy(preImage);
+  const body: Record<string, unknown> = {};
+  for (const name of Object.keys(properties)) {
+    if (preImage[name] !== undefined) body[name] = deepCopy(preImage[name]);
+  }
+  const validator = bodyValidatorFor(op);
+  if (validator !== null && !validator(body)) return null;
+  return body;
 }
 
 /**
@@ -414,6 +494,8 @@ export function composeProposal(input: ComposeInput): ComposeResult {
   const parameterNames = new Set(op.parameters.map((parameter) => parameter.name));
 
   for (const name of Object.keys(overrides)) {
+    const headerError = rejectSuppliedHeader(op, name, "`overrides`");
+    if (headerError !== undefined) return { ok: false, error: headerError };
     if (!bodyProperties.has(name) && !parameterNames.has(name)) {
       return {
         ok: false,
@@ -423,12 +505,17 @@ export function composeProposal(input: ComposeInput): ComposeResult {
           `parameters: ${names([...parameterNames].sort())}`,
       };
     }
-    if (isHeaderParameter(op, name)) {
+  }
+
+  for (const name of Object.keys(explicitParams)) {
+    const headerError = rejectSuppliedHeader(op, name, "`params`");
+    if (headerError !== undefined) return { ok: false, error: headerError };
+    if (!parameterNames.has(name)) {
       return {
         ok: false,
         error:
-          `"${name}" is a header parameter; the server derives it (If-Match from the ` +
-          "dataset entry's ETag) and a model must not supply it",
+          `"${name}" is not a parameter of ${op.id}; declared parameters: ` +
+          `${names([...parameterNames].sort())}`,
       };
     }
   }
@@ -499,21 +586,30 @@ export function composeProposal(input: ComposeInput): ComposeResult {
 
   const headers: Record<string, string> = {};
   if (op.effect === "update" || op.effect === "delete") {
-    const precondition = op.parameters.find(
-      (parameter) => parameter.in === "header" && parameter.required,
+    const unsatisfiable = headerParameters(op).find(
+      (parameter) => parameter.required && !isIfMatch(parameter.name) && !isContentType(parameter.name),
     );
+    if (unsatisfiable !== undefined) {
+      return {
+        ok: false,
+        error:
+          `${op.id} requires the header "${unsatisfiable.name}", which this server cannot derive ` +
+          "from a dataset entry; it refuses to send a guessed value",
+      };
+    }
+    const ifMatch = headerParameters(op).find((parameter) => isIfMatch(parameter.name));
     const etag = resolved.resolved.entity?.etag;
-    if (etag === undefined) {
-      if (precondition !== undefined) {
+    if (ifMatch !== undefined) {
+      if (etag !== undefined) {
+        headers[ifMatch.name] = etag;
+      } else if (ifMatch.required) {
         return {
           ok: false,
           error:
-            `${op.id} requires "${precondition.name}", but no ETag is known for the entity; ` +
+            `${op.id} requires "${ifMatch.name}", but no ETag is known for the entity; ` +
             "re-read it so the precondition can be sent",
         };
       }
-    } else if (precondition !== undefined) {
-      headers[precondition.name] = etag;
     }
   }
 
@@ -523,8 +619,10 @@ export function composeProposal(input: ComposeInput): ComposeResult {
   let undoable = false;
   if (op.effect === "update" && preImage !== undefined) {
     if (op.method.toUpperCase() === "PUT") {
-      undo = { operationId: op.id, method: op.method, path: op.path };
-      undoable = true;
+      if (putUndoBody(op, preImage) !== null) {
+        undo = { operationId: op.id, method: op.method, path: op.path };
+        undoable = true;
+      }
     } else if (op.method.toUpperCase() === "PATCH") {
       // Reversible only when every changed field has a known previous value and is
       // a body property: a reversed PATCH cannot express anything else.

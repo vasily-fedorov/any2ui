@@ -4,7 +4,7 @@ import type { OperationDescriptor } from "../openapi/parser";
 import type { AbortSignalApi, FetchLike } from "../runtime";
 import { targetRequest } from "../target/client";
 import type { TargetResponse } from "../target/client";
-import { bodyValidatorFor, deepCopy } from "./compose";
+import { bodyValidatorFor, deepCopy, putUndoBody } from "./compose";
 
 /**
  * Execution and honest compensation of a frozen write (design §7.2–7.3).
@@ -134,6 +134,21 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
     return { ok: false, kind: "validation", message: `unknown proposal ${proposalId}` };
   }
 
+  if (proposal.execution !== undefined) {
+    return {
+      ok: false,
+      kind: "conflict",
+      message: "this proposal has already been executed; compose a new one",
+    };
+  }
+  if (proposal.undoneAt !== undefined) {
+    return {
+      ok: false,
+      kind: "conflict",
+      message: "this proposal has already been executed and undone; compose a new one",
+    };
+  }
+
   if (now() > Date.parse(proposal.expiresAt)) {
     return { ok: false, kind: "conflict", message: "this proposal expired; ask again" };
   }
@@ -224,14 +239,14 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
 
   if (response.status === 403) {
     const scopes = proposal.requires;
-    return {
-      ok: false,
-      kind: "error",
-      message:
-        scopes.length === 0
-          ? "the target rejected the request (403)"
-          : `insufficient permissions: this operation requires ${scopes.map((scope) => `"${scope}"`).join(", ")}`,
-    };
+    const listed = scopes.map((scope) => `"${scope}"`).join(", ");
+    const message =
+      scopes.length > 0
+        ? `insufficient permissions: this operation requires ${listed}`
+        : op.adminOnly
+          ? "insufficient permissions: this operation is admin-only"
+          : "the target rejected the request (403)";
+    return { ok: false, kind: "error", message };
   }
 
   return {
@@ -244,17 +259,28 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
 /** The body a compensation call sends, and the reason it cannot when it is `null`. */
 function compensationBody(
   proposal: Proposal,
+  operations: readonly OperationDescriptor[],
 ): { ok: true; body: unknown; params: Record<string, unknown> } | { ok: false; message: string } {
   const undo = proposal.undo;
   if (undo === null) return { ok: false, message: "this proposal has no compensation" };
 
   if (proposal.operationId === undo.operationId) {
-    // Same operation: PUT restores the preImage, PATCH reverses the diff.
     if (undo.method.toUpperCase() === "PUT") {
-      if (proposal.preImage === undefined) {
+      if (!isRecord(proposal.preImage)) {
         return { ok: false, message: "the previous state is unknown; nothing to restore" };
       }
-      return { ok: true, body: deepCopy(proposal.preImage), params: proposal.params };
+      const op = operations.find((candidate) => candidate.id === undo.operationId);
+      if (op === undefined) {
+        return { ok: false, message: "internal: the compensation operation is not in the classified list" };
+      }
+      const body = putUndoBody(op, proposal.preImage);
+      if (body === null) {
+        return {
+          ok: false,
+          message: "the previous state cannot be expressed as this operation's body",
+        };
+      }
+      return { ok: true, body, params: proposal.params };
     }
     const reversed: Record<string, unknown> = {};
     for (const entry of proposal.diff) {
@@ -298,7 +324,13 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
   if (proposal === undefined) return { ok: false, message: `unknown proposal ${proposalId}` };
 
   if (proposal.execution === undefined) {
-    return { ok: false, message: "this proposal has not been executed; there is nothing to undo" };
+    return {
+      ok: false,
+      message:
+        proposal.undoneAt === undefined
+          ? "this proposal has not been executed; there is nothing to undo"
+          : "this proposal has been undone",
+    };
   }
   if (!proposal.undoable) {
     // A delete genuinely offers no recovery, so its own sentence is the honest
@@ -318,7 +350,7 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
     return { ok: false, message: "the 15 second undo window has passed" };
   }
 
-  const compensation = compensationBody(proposal);
+  const compensation = compensationBody(proposal, operations);
   if (!compensation.ok) return { ok: false, message: compensation.message };
 
   const op = operations.find((candidate) => candidate.id === proposal.undo?.operationId);
@@ -355,5 +387,8 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
   }
 
   for (const key of proposal.invalidate) session.datasets.delete(key);
+  proposal.undoneAt = new Date(now()).toISOString();
+  delete proposal.execution;
+  proposal.undoable = false;
   return { ok: true, message: "the change was undone" };
 }

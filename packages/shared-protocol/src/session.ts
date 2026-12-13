@@ -39,6 +39,8 @@ export interface Proposal {
   expiresAt: string;
   /** Written by a successful execute; `at` drives the 15 s undo window. */
   execution?: { at: string; result: unknown; etag?: string };
+  /** Written by a successful undo, which clears `execution`: a spent proposal stays spent. */
+  undoneAt?: string;
 }
 
 /** Health of the connected target, shared by session state and stream parts. */

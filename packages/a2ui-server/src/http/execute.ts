@@ -30,7 +30,6 @@ interface WriteBody {
 /** `{error}` on a bad body; both routes share the shape and the rules. */
 function parseWriteBody(
   value: unknown,
-  options: { values: boolean },
 ): { ok: true; body: WriteBody } | { ok: false; error: string } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, error: "body must be a JSON object: { sessionId, proposalId }" };
@@ -65,7 +64,8 @@ function parseWriteBody(
   return { ok: true, body: { sessionId, proposalId, values: rawValues as Record<string, unknown> } };
 }
 
-/** The HTTP status and body one execute result maps to. */function mapExecuteResult(result: ExecuteResult): { status: 200 | 400 | 409 | 422 | 502; body: unknown } {
+/** The HTTP status and body one execute result maps to. */
+function mapExecuteResult(result: ExecuteResult): { status: 200 | 400 | 409 | 422 | 502; body: unknown } {
   if (result.ok) {
     return { status: 200, body: { ok: true, result: result.result, undoAvailable: result.undoAvailable } };
   }
@@ -138,7 +138,7 @@ export function mountExecute(app: Hono, env: HttpEnv): void {
   app.post("/api/execute", async (c) => {
     const raw = await readJson(c);
     if (!raw.ok) return jsonError(c, 400, "body must be JSON: { sessionId, proposalId, values? }");
-    const parsed = parseWriteBody(raw.value, { values: true });
+    const parsed = parseWriteBody(raw.value);
     if (!parsed.ok) return jsonError(c, 400, parsed.error);
 
     const session = env.sessions.get(parsed.body.sessionId);

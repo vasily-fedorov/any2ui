@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp, openapiDoc } from "@a2ui/mock-orders";
 import type { ApiProfile, SessionState } from "@a2ui/shared-protocol";
 import type { TargetConfig } from "../src/config";
-import { putResult } from "../src/dataset/store";
+import { putEntity, putResult } from "../src/dataset/store";
 import { classifyOperations } from "../src/openapi/classify";
 import { parseOperations } from "../src/openapi/parser";
 import type { OperationDescriptor } from "../src/openapi/parser";
@@ -119,6 +119,20 @@ async function readOrder(
   return { key: stored.key, data: response.json as Record<string, unknown> };
 }
 
+/**
+ * The order as an addressable entity, so a ref can supply `orderId` from the
+ * record's own identifier. A read result is keyed by `result:<operation>:<hash>`
+ * and has no `orderId` property; the entity ref is the honest source for one.
+ */
+function storeOrderEntity(s: SessionState, read: { data: Record<string, unknown> }): string {
+  putEntity(s, {
+    type: "order",
+    id: String(read.data["id"]),
+    data: read.data,
+  });
+  return `entity:order:${String(read.data["id"])}`;
+}
+
 describe("PATCH against the mock: compose, execute, undo", () => {
   test("the order changes, then returns to its original status with a further-bumped etag", async () => {
     const app = createApp();
@@ -215,12 +229,13 @@ describe("CreateRefund against a pending order", () => {
     const fetchImpl = mockFetch(app);
     const s = session();
     const read = await readOrder(s, fetchImpl, "o-pending");
+    const orderKey = storeOrderEntity(s, read);
 
     const composed = composeProposal({
       session: s,
       op: CREATE_REFUND,
       args: {
-        from: { orderId: read.key, currency: read.key },
+        from: { orderId: orderKey, currency: read.key },
         overrides: { amount: 100, reason: "damaged" },
       },
       operations: business,
@@ -319,11 +334,12 @@ describe("POST /api/execute", () => {
     const s = sessions.getOrCreate("s1", "orders");
     const fetchImpl = mockFetch(createApp());
     const read = await readOrder(s, fetchImpl, "o-pending");
+    const orderKey = storeOrderEntity(s, read);
     const composed = composeProposal({
       session: s,
       op: CREATE_REFUND,
       args: {
-        from: { orderId: read.key, currency: read.key },
+        from: { orderId: orderKey, currency: read.key },
         overrides: { amount: 100 },
       },
       operations: business,

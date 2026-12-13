@@ -501,3 +501,349 @@ describe("composeProposal: proposal identity and lifetime", () => {
     expect(result.proposal.requires).toEqual([]);
   });
 });
+
+/**
+ * Review round 1. Each test here pins a defect the write path had: a request the
+ * human confirmed must be the request that executes, and no argument may change a
+ * precondition the server derives.
+ */
+
+const UPDATE_ORDER_OPTIONAL_MATCH = op({
+  id: "UpdateOrderOptionalMatch",
+  method: "PATCH",
+  path: "/orders/{id}",
+  effect: "update",
+  parameters: [
+    { name: "id", in: "path", required: true, schema: { type: "string" } },
+    { name: "If-Match", in: "header", required: false, schema: { type: "string" } },
+  ],
+  bodySchema: { required: [], properties: { status: { type: "string" } } },
+});
+
+const UPDATE_ORDER_VERSIONED = op({
+  id: "UpdateOrderVersioned",
+  method: "PATCH",
+  path: "/orders/{id}",
+  effect: "update",
+  parameters: [
+    { name: "id", in: "path", required: true, schema: { type: "string" } },
+    { name: "X-Api-Version", in: "header", required: true, schema: { type: "string" } },
+    { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+  ],
+  bodySchema: { required: [], properties: { status: { type: "string" } } },
+});
+
+const PUT_ORDER = op({
+  id: "ReplaceOrder",
+  method: "PUT",
+  path: "/orders/{id}",
+  effect: "update",
+  parameters: [
+    { name: "id", in: "path", required: true, schema: { type: "string" } },
+    { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+  ],
+  bodySchema: {
+    required: [],
+    properties: { status: { type: "string" }, note: { type: "string" } },
+  },
+});
+
+const PUT_ORDER_REQUIRED = op({
+  id: "ReplaceOrderRequired",
+  method: "PUT",
+  path: "/orders/{id}",
+  effect: "update",
+  parameters: [
+    { name: "id", in: "path", required: true, schema: { type: "string" } },
+    { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+  ],
+  bodySchema: {
+    required: ["reason"],
+    properties: { status: { type: "string" }, reason: { type: "string" } },
+  },
+});
+
+function readEntity(s: ReturnType<typeof session>, data: Record<string, unknown>) {
+  return putResult(s, {
+    operationId: "GetOrder",
+    params: { id: String(data["id"]) },
+    data,
+    etag: '"o-42-v1"',
+  });
+}
+
+describe("composeProposal: header parameters are server-owned in every argument", () => {
+  test("args.params cannot forge If-Match", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: {
+        from: { id: read.key },
+        params: { "If-Match": '"forged-v99"' },
+        overrides: { status: "delivered" },
+      },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("If-Match");
+    expect(result.error).toContain("dataset");
+    expect(result.error).toContain("server");
+  });
+
+  test("overrides cannot forge If-Match either", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: {
+        from: { id: read.key },
+        overrides: { status: "delivered", "If-Match": '"forged-v99"' },
+      },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("If-Match");
+  });
+
+  test("an undeclared name in args.params is refused naming the declared parameters", () => {
+    const s = session();
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { orderId: "entity:order:o-42" },
+        params: { nonsense: 1 },
+        overrides: { amount: 1 },
+      },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("nonsense");
+    expect(result.error).toContain("parameters");
+  });
+});
+
+describe("composeProposal: entity refs supply only their own identifier", () => {
+  test("orderId from entity:order:o-42 resolves to the order's id", () => {
+    const s = session();
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { orderId: "entity:order:o-42" }, overrides: { amount: 1 } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((result.proposal.body as Record<string, unknown>)["orderId"]).toBe("o-42");
+  });
+
+  test("a foreign *Id name is refused and the entity's real fields are listed", () => {
+    const s = session();
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { customerId: "entity:order:o-42" }, overrides: { amount: 1 } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("customerId");
+    expect(result.error).toContain("customer_id");
+    expect(result.error).not.toContain('"o-42"');
+  });
+
+  test("an exact property still wins over the identifier fallback", () => {
+    const s = session();
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { customer_id: "entity:order:o-42" },
+        overrides: { orderId: "o-42", amount: 1 },
+      },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((result.proposal.body as Record<string, unknown>)["customer_id"]).toBe("c-1004");
+  });
+});
+
+describe("composeProposal: only If-Match is ever filled from the dataset etag", () => {
+  test("a required header this server cannot derive is refused, naming it", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER_VERSIONED,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [UPDATE_ORDER_VERSIONED],
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("X-Api-Version");
+    expect(result.error).toContain("server");
+  });
+
+  test("an optional If-Match is still filled from the entity's etag", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER_OPTIONAL_MATCH,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [UPDATE_ORDER_OPTIONAL_MATCH],
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.headers).toEqual({ "If-Match": '"o-42-v1"' });
+  });
+
+  test("an optional If-Match with no known etag is simply absent", () => {
+    const s = session();
+    const read = putResult(s, {
+      operationId: "GetOrder",
+      params: { id: "o-42" },
+      data: { ...ORDER },
+    });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER_OPTIONAL_MATCH,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [UPDATE_ORDER_OPTIONAL_MATCH],
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.headers).toEqual({});
+  });
+});
+
+describe("composeProposal: the confirmed diff is frozen too", () => {
+  const NESTED = op({
+    id: "UpdateShipping",
+    method: "PATCH",
+    path: "/orders/{id}",
+    effect: "update",
+    parameters: [
+      { name: "id", in: "path", required: true, schema: { type: "string" } },
+      { name: "If-Match", in: "header", required: true, schema: { type: "string" } },
+    ],
+    bodySchema: {
+      required: [],
+      properties: { shipping: { type: "object" } },
+    },
+  });
+
+  test("mutating the dataset after compose leaves diff.from and diff.to as confirmed", () => {
+    const s = session();
+    const stored = { id: "o-42", etag: '"o-42-v1"', shipping: { speed: "standard" } };
+    const read = readEntity(s, stored);
+    putEntity(s, { type: "order", id: "o-42", data: stored });
+
+    const result = composeProposal({
+      session: s,
+      op: NESTED,
+      args: { from: { id: read.key }, overrides: { shipping: { speed: "express" } } },
+      operations: [NESTED],
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.diff).toEqual([
+      { field: "shipping", from: { speed: "standard" }, to: { speed: "express" } },
+    ]);
+
+    stored.shipping.speed = "overnight";
+    (result.proposal.body as { shipping: { speed: string } }).shipping.speed = "mutated";
+
+    expect(result.proposal.diff).toEqual([
+      { field: "shipping", from: { speed: "standard" }, to: { speed: "express" } },
+    ]);
+  });
+});
+
+describe("composeProposal: a PUT undo restores only the write schema's fields", () => {
+  test("the undo of a PUT is offered when the schema properties satisfy its validator", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: PUT_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [PUT_ORDER],
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.undoable).toBe(true);
+    expect(result.proposal.undo).toEqual({
+      operationId: "ReplaceOrder",
+      method: "PUT",
+      path: "/orders/{id}",
+    });
+  });
+
+  test("a PUT whose preImage cannot satisfy the schema is honestly not undoable", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+
+    const result = composeProposal({
+      session: s,
+      op: PUT_ORDER_REQUIRED,
+      args: { from: { id: read.key }, overrides: { status: "delivered" } },
+      operations: [PUT_ORDER_REQUIRED],
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // `reason` is required by the write schema and absent from the order.
+    expect(result.proposal.undoable).toBe(false);
+    expect(result.proposal.undo).toBeNull();
+  });
+});
