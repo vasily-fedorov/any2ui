@@ -590,6 +590,54 @@ describe("provider failure", () => {
     // The session still counts the turn, so turn numbers stay monotonic.
     expect(ctx.session.turns).toBe(1);
   });
+
+  test("a provider throw after a read renders the fallback and says so honestly", async () => {
+    const metrics: string[] = [];
+    const llm: LlmStream = {
+      async *stream(req): AsyncGenerator<LlmEvent, void, void> {
+        // The read step answers; the next step, the one that would render over
+        // the stored dataset, never reaches the provider.
+        if (req.messages.some((message) => message.role === "tool")) {
+          throw new Error("gateway dropped mid-turn");
+        }
+        yield { type: "tool-call", id: "c1", name: "GetPets", args: {} };
+        yield { type: "finish", usage: USAGE };
+      },
+    };
+    const ctx: TurnContext = {
+      session: createSessionStore().getOrCreate("s1", "petstore"),
+      config: CONFIG,
+      profile: PROFILE,
+      processes: PROCESSES,
+      operations: [GET_PETS],
+      messages: [{ role: "user", text: "go" }],
+      model: "render-model",
+      llmClient: llm,
+      now: () => 0,
+      metricSink: (line) => metrics.push(line),
+      targetRequest: async () => ({ status: 200, headers: {}, json: PETS }),
+    };
+
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn(ctx)) chunks.push(chunk);
+
+    // A surface travels as a structure part and a data part under one id; the
+    // fallback must emit that pair exactly once, neither zero times nor twice.
+    expect(surfaceParts(chunks).filter((part) => part.id === "main")).toHaveLength(1);
+    expect(surfaceParts(chunks).filter((part) => part.id === "main:data")).toHaveLength(1);
+    const notice = chunks.find(
+      (chunk): chunk is Extract<StreamChunk, { type: "data-notice" }> => chunk.type === "data-notice",
+    );
+    expect(notice).toBeDefined();
+    expect(notice!.data.message).toContain("already read");
+    expect(notice!.data.message).toContain("gateway dropped mid-turn");
+
+    expect(metrics).toHaveLength(1);
+    const metric = JSON.parse(metrics[0]!) as Record<string, unknown>;
+    expect(metric["renderMode"]).toBe("fallback");
+    expect(metric["fallback"]).toBe(true);
+    expect(metric["failed"]).toBe(true);
+  });
 });
 
 describe("prefixHash covers the render tool", () => {

@@ -596,12 +596,18 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   yield goalsPart(ctx.session, ctx.profile);
 
   if (providerError !== null) {
+    // A fallback table only exists because the step loop stopped before a model
+    // layout was accepted; telling that client the turn "produced no answer"
+    // would contradict the rows it is looking at.
     yield {
       type: "data-notice",
       id: "notice",
       data: {
         kind: "error",
-        message: `The model provider failed: ${providerError}. This turn produced no answer; retry.`,
+        message:
+          layout === null
+            ? `The model provider failed: ${providerError}. This turn produced no answer; retry.`
+            : `The model provider failed: ${providerError}. Showing the data this turn already read; retry for a full answer.`,
       },
     };
   }

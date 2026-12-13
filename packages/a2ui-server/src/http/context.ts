@@ -93,6 +93,9 @@ export type TurnMessagesResult = ({ ok: true } & ParsedTurnMessages) | { ok: fal
  * part from the client's own history would describe a server-side call the
  * orchestrator already recorded, and replaying it would duplicate the dataset
  * write.
+ *
+ * A turn must carry at least one non-empty user text part, because a turn
+ * without user text spends a model call on nothing the user asked.
  */
 export function parseTurnMessages(value: unknown): TurnMessagesResult {
   if (!Array.isArray(value)) {
@@ -132,6 +135,12 @@ export function parseTurnMessages(value: unknown): TurnMessagesResult {
     const joined = texts.join("\n");
     if (joined.trim().length === 0 && role === "assistant") continue;
     out.push({ role, text: joined });
+  }
+  // An assistant-only history is not a turn: there is nobody to answer, so the
+  // model call would be spent on nothing the user asked.
+  const hasUserText = out.some((message) => message.role === "user" && message.text.trim().length > 0);
+  if (!hasUserText) {
+    return { ok: false, error: '"messages" must contain a non-empty user text part' };
   }
   return { ok: true, messages: out };
 }

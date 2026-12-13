@@ -261,6 +261,24 @@ describe("POST /api/chat", () => {
         }),
         message: "messages[0].parts[0].text must be a string",
       },
+      {
+        name: "an empty message list",
+        body: JSON.stringify({ sessionId: "s1", messages: [] }),
+        message: "must contain a non-empty user text part",
+      },
+      {
+        name: "a user message with an empty parts array",
+        body: JSON.stringify({ sessionId: "s1", messages: [{ role: "user", parts: [] }] }),
+        message: "must contain a non-empty user text part",
+      },
+      {
+        name: "a user message with only whitespace",
+        body: JSON.stringify({
+          sessionId: "s1",
+          messages: [{ role: "user", parts: [{ type: "text", text: "   " }] }],
+        }),
+        message: "must contain a non-empty user text part",
+      },
     ];
 
     for (const testCase of cases) {
@@ -277,7 +295,7 @@ describe("POST /api/chat", () => {
       });
     }
 
-    test("a message whose parts are absent runs the turn with no text", async () => {
+    test("a turn with no user text is a 400, not an empty model call", async () => {
       const steps = llmWithSteps(readThenRender());
       const app = createServer(deps({ llm: () => steps.llm }));
       const res = await app.request("/api/chat", {
@@ -285,9 +303,11 @@ describe("POST /api/chat", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ sessionId: "s1", messages: [{ role: "user" }] }),
       });
-      expect(res.status).toBe(200);
-      const chunks = await sseChunks(res);
-      expect(chunks.some((chunk) => chunk["type"] === "data-surface")).toBe(true);
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(String(body["error"])).toContain("must contain a non-empty user text part");
+      // The turn never started: no model request was made for an empty message.
+      expect(steps.requests).toHaveLength(0);
     });
   });
 
