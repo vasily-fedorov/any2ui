@@ -12,7 +12,7 @@ import { assertPredicateShape } from "./progress";
  * would pay a model round trip to display a rail.
  */
 
-export const COMPILE_PROMPT_VERSION = "process-compile/v1";
+export const COMPILE_PROMPT_VERSION = "process-compile/v2";
 
 /** One operation the compiler may name, from the classified profile. */
 export interface CompileOperation {
@@ -54,6 +54,13 @@ export const COMPILE_SYSTEM_PROMPT = [
   "5. Put in `toolAffinity` the operation ids the procedure prefers.",
   "6. Put anything ambiguous or unsupported into `warnings`. An honest warning is",
   "   better than an invented step or rule.",
+  "7. A step is an action the USER performs. A pure display refresh (re-reading to",
+  "   update a table or a card) is not a step: it happens because another step",
+  "   succeeded, and a plain read would tick it before that step ran. Put such",
+  "   refreshes in `rules`. When two steps legitimately use the same read, the",
+  "   later one MUST carry a resultPredicate that tells it apart.",
+  "8. A step that only makes sense after another step must come after it in the",
+  "   list, and must not be satisfiable by the earlier step's call.",
   "7. Answer with one JSON object matching the ProcessSpec shape and nothing else:",
   '   {"id","title","steps":[{"title","doneWhen":{"operationId","resultPredicate"?}}],',
   '    "rules":[],"toolAffinity":[],"warnings":[]}',
@@ -292,9 +299,24 @@ export async function compileProcess(input: CompileInput): Promise<ProcessSpec> 
         : fallbackTitle;
 
     const steps: ProcessStep[] = [];
+    // A second step on an operation that an earlier step already owns, with no
+    // predicate to tell them apart, would close on the earlier step's call: the
+    // rail would tick "refresh the table after creating" before anything was
+    // created. Dropping it is the honest outcome, and the warning names the prose
+    // the author has to clarify.
+    const claimedOperations = new Set<string>();
     for (const [index, entry] of rawSteps(object["steps"]).entries()) {
       const step = validateStep(entry, index, allowed, warnings);
-      if (step !== undefined) steps.push(step);
+      if (step === undefined) continue;
+      if (claimedOperations.has(step.doneWhen.operationId) && step.doneWhen.resultPredicate === undefined) {
+        warnings.push(
+          `step ${index + 1} ("${step.title}") repeats operation "${step.doneWhen.operationId}" ` +
+            "without a resultPredicate, so the earlier step's call would complete it; dropped",
+        );
+        continue;
+      }
+      claimedOperations.add(step.doneWhen.operationId);
+      steps.push(step);
     }
     if (steps.length === 0 && !warnings.some((warning) => warning.includes("step"))) {
       warnings.push("the model produced no steps; the prose may be too vague to compile");

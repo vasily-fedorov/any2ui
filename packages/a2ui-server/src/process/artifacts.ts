@@ -93,7 +93,15 @@ export function readCompiled(
   readText: (path: string) => string | undefined = (candidate) =>
     existsSync(candidate) ? readFileSync(candidate, "utf8") : undefined,
 ): ReadCompiledResult {
-  const text = readText(path);
+  // A path that exists but cannot be read (a directory, a mode-000 file) is a
+  // broken artefact, not a missing one: `readText` throws there, and this loader
+  // runs behind `/api/chat` and `/api/session`.
+  let text: string | undefined;
+  try {
+    text = readText(path);
+  } catch (error) {
+    return { invalid: `${path}: invalid compiled process: unreadable: ${(error as Error).message}` };
+  }
   if (text === undefined) return { missing: true };
 
   let parsed: unknown;
@@ -193,6 +201,15 @@ function missingOperations(spec: ProcessSpec, operationIds: ReadonlySet<string>)
  * author is looking at. It is flagged instead, and the compiler is the place that
  * refuses to *create* such a step.
  */
+/** `readText` that reports an unreadable file as absent instead of throwing. */
+function tryRead(readText: (path: string) => string | undefined, path: string): string | undefined {
+  try {
+    return readText(path);
+  } catch {
+    return undefined;
+  }
+}
+
 export function loadCompiledProcesses(input: LoadCompiledInput): LoadedProcesses {
   if (input.prosePaths.length === 0) return { processes: [], warnings: [] };
 
@@ -224,7 +241,7 @@ export function loadCompiledProcesses(input: LoadCompiledInput): LoadedProcesses
   };
 
   const prose = input.prosePaths
-    .map((prosePath) => ({ path: prosePath, text: readText(prosePath) }))
+    .map((prosePath) => ({ path: prosePath, text: tryRead(readText, prosePath) }))
     .find((entry) => entry.text !== undefined);
   if (prose === undefined) {
     warnings.push(

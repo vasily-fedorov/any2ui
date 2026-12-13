@@ -1,4 +1,10 @@
-import type { ApiProfile, GoalPill, ProcessSpec, ProcessStepState } from "@a2ui/shared-protocol";
+import type {
+  ApiProfile,
+  GoalPill,
+  ProcessSpec,
+  ProcessStepState,
+  SessionState,
+} from "@a2ui/shared-protocol";
 
 /**
  * Deterministic step progress (spec §9.4): a step closes on a successful tool
@@ -13,13 +19,20 @@ export const PREDICATE_MAX_LENGTH = 200;
  * `result` followed by identifier or index accesses. Kept as a fragment so the
  * whole grammar below reads as one sentence rather than three regexes.
  */
-const PATH = String.raw`result(?:\.[A-Za-z_$][A-Za-z0-9_$]*|\[(?:\d+|'[^'\\]*'|"[^"\\]*")\])*`;
+const PATH = String.raw`result(?:\.[A-Za-z_$][A-Za-z0-9_$]*|\[(?:\d+|'[^'\\\r\n]*'|"[^"\\\r\n]*")\])*`;
 
 /** Comparison operators, longest first so `>=` is never read as `>` + `=`. */
 const OPERATOR = String.raw`===|!==|>=|<=|>|<`;
 
-/** A JSON literal: number, single- or double-quoted string, boolean, null. */
-const LITERAL = String.raw`-?\d+(?:\.\d+)?|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|true|false|null`;
+/**
+ * A JSON literal: number, single- or double-quoted string, boolean, null.
+ *
+ * Raw line terminators are excluded from a quoted body on purpose. A gate that
+ * accepted them would let a predicate like `result.a === '<LF>x'` through, and
+ * `new Function` then rejects it, so the step would be silently stuck at
+ * "not done" forever instead of the compiler reporting what is wrong.
+ */
+const LITERAL = String.raw`-?\d+(?:\.\d+)?|'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"|true|false|null`;
 
 const TERM = String.raw`${PATH}\s*(?:${OPERATOR})\s*(?:${LITERAL})`;
 
@@ -162,6 +175,23 @@ export function buildGoalPills(
  * the compiler understood. The title comes from the spec, not from stored state,
  * so a recompiled prose updates the labels of an already-advanced session.
  */
+/**
+ * Adopts the target's only compiled process as the active goal on first use.
+ *
+ * Spec §13.2 scenario 6 expects that opening the orders target already shows the
+ * refund goal with step 1 unchecked, so a target with exactly one process has an
+ * unambiguous goal and needs no click to reach the progress view. With several
+ * processes the choice is the user's (`select_goal`): adopting one would pick on
+ * their behalf. Returns whether the session changed.
+ */
+export function adoptDefaultGoal(session: SessionState, processes: readonly ProcessSpec[]): boolean {
+  if (session.activeGoal !== null || processes.length !== 1) return false;
+  const only = processes[0];
+  if (only === undefined) return false;
+  session.activeGoal = only.id;
+  return true;
+}
+
 export function activeProcessSteps(
   processes: readonly ProcessSpec[],
   progress: Readonly<Record<string, ProcessStepState[]>>,

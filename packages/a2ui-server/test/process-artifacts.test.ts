@@ -153,7 +153,7 @@ describe("canReuseCompiled", () => {
   });
 
   test("другая версия промпта называет promptVersion", () => {
-    const decision = canReuseCompiled(ARTIFACT, { ...WANTED, promptVersion: "process-compile/v2" });
+    const decision = canReuseCompiled(ARTIFACT, { ...WANTED, promptVersion: "process-compile/v99" });
     expect(decision.reuse).toBe(false);
     if (!decision.reuse) expect(decision.reason).toContain("promptVersion");
   });
@@ -467,4 +467,47 @@ describe("a broken artefact never takes the API down", () => {
       expect(listTargets()).toContain("petstore");
     });
   });
+
+describe("an unreadable artefact degrades like a corrupt one", () => {
+  test("a path that exists but cannot be read is a warning, never a throw", () => {
+    const dir = mkdtempSync(join(tmpdir(), "a2ui-art-"));
+    try {
+      // A directory where the artefact should be: existsSync is true and
+      // readFileSync throws EISDIR, which used to escape loadTarget and 404
+      // /api/session and /api/chat.
+      mkdirSync(join(dir, artifactPath("", "petstore").replace(/^\/+/, "")));
+      const loaded = loadCompiledProcesses({
+        targetId: "petstore",
+        processesDir: dir,
+        prosePaths: [join(workspaceRoot(), "processes/petstore.md")],
+        operationIds: SPEC.steps.map((step) => step.doneWhen.operationId),
+        model: "deepseek-flash",
+      });
+      expect(loaded.processes).toHaveLength(0);
+      expect(loaded.warnings).toHaveLength(1);
+      expect(loaded.warnings[0]).toContain("unreadable");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an unreadable prose file leaves the artefact loaded and warns about staleness", () => {
+    const dir = mkdtempSync(join(tmpdir(), "a2ui-art-"));
+    try {
+      writeFileSync(join(dir, "petstore.compiled.json"), serializeArtifact(ARTIFACT), "utf8");
+      mkdirSync(join(dir, "prose.md"));
+      const loaded = loadCompiledProcesses({
+        targetId: "petstore",
+        processesDir: dir,
+        prosePaths: [join(dir, "prose.md")],
+        operationIds: SPEC.steps.map((step) => step.doneWhen.operationId),
+        model: WANTED.model,
+      });
+      expect(loaded.processes).toHaveLength(1);
+      expect(loaded.warnings.join(" ")).toContain("no readable prose");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 });

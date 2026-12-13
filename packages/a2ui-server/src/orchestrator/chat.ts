@@ -15,7 +15,7 @@ import type { Clock } from "../dataset/store";
 import { recordTurn } from "../metrics";
 import type { RenderMode, TurnMetric } from "../metrics";
 import type { OperationDescriptor } from "../openapi/parser";
-import { activeProcessSteps, buildGoalPills, markProgress } from "../process/progress";
+import { activeProcessSteps, adoptDefaultGoal, buildGoalPills, markProgress } from "../process/progress";
 import { buildPrompt, groupMapFromProfile, renderTurnBlock } from "../prompt/blocks";
 import { stableStringify } from "../prompt/serialize";
 import { CATALOG_ID, catalogSummaryForPrompt } from "../render/catalog";
@@ -477,6 +477,12 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   const now = ctx.now ?? (() => Date.now());
   const doTargetRequest = ctx.targetRequest ?? defaultTargetRequest;
   const startedAt = now();
+
+  // A target with one compiled process has an unambiguous goal, and the rail is
+  // supposed to show its steps before the user clicks anything (spec §13.2
+  // scenario 6). Doing it here covers /api/chat and /api/action, which both run a
+  // turn; /api/session adopts it too so a reload shows the same rail.
+  adoptDefaultGoal(ctx.session, ctx.processes);
 
   const tools = buildTools(ctx.operations, ctx.profile);
   const entries = Object.values(tools).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

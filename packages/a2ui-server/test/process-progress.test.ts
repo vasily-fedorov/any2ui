@@ -4,6 +4,7 @@ import { createSession } from "@a2ui/shared-protocol";
 import { goalsPart } from "../src/orchestrator/chat";
 import {
   activeProcessSteps,
+  adoptDefaultGoal,
   assertPredicateShape,
   buildGoalPills,
   markProgress,
@@ -272,4 +273,37 @@ describe("goalsPart", () => {
     const part = goalsPart(session("refunds", {}), PROFILE, [REFUND]);
     expect(doneOf(part.data.steps)).toEqual([false, false]);
   });
+
+describe("adoptDefaultGoal", () => {
+  function session(activeGoal: string | null): SessionState {
+    const state = createSession("orders");
+    state.activeGoal = activeGoal;
+    return state;
+  }
+
+  test("a target with exactly one process adopts it, so the rail shows steps before any click", () => {
+    const state = session(null);
+    expect(adoptDefaultGoal(state, [REFUND])).toBe(true);
+    expect(state.activeGoal).toBe("refunds");
+  });
+
+  test("several processes leave the choice to the user", () => {
+    const other = { ...REFUND, id: "inventory" };
+    const state = session(null);
+    expect(adoptDefaultGoal(state, [REFUND, other])).toBe(false);
+    expect(state.activeGoal).toBeNull();
+  });
+
+  test("an existing goal is never overwritten", () => {
+    const state = session("pets");
+    expect(adoptDefaultGoal(state, [REFUND])).toBe(false);
+    expect(state.activeGoal).toBe("pets");
+  });
+
+  test("no compiled processes leaves the goal null", () => {
+    const state = session(null);
+    expect(adoptDefaultGoal(state, [])).toBe(false);
+    expect(state.activeGoal).toBeNull();
+  });
+});
 });

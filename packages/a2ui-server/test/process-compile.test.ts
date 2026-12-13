@@ -122,7 +122,7 @@ describe("prompt", () => {
   });
 
   test("версия промпта вынесена константой", () => {
-    expect(COMPILE_PROMPT_VERSION).toBe("process-compile/v1");
+    expect(COMPILE_PROMPT_VERSION).toBe("process-compile/v2");
   });
 });
 

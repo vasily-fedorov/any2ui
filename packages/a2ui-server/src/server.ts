@@ -11,6 +11,7 @@ import { classifyOperations } from "./openapi/classify";
 import { parseOperations } from "./openapi/parser";
 import { readSpecText } from "./openapi/spec-file";
 import { loadCompiledProcesses } from "./process/artifacts";
+import { adoptDefaultGoal } from "./process/progress";
 import { loadProfile } from "./profile/load";
 import { runtimeConsole } from "./runtime";
 import { healthPart } from "./target/health";
@@ -103,6 +104,7 @@ export function createServer(deps: ServerDeps): Hono {
     } catch (error) {
       return jsonError(c, 404, (error as Error).message);
     }
+    adoptDefaultGoal(session, bundle.processes);
     const snapshot = await refreshHealth(env, session, bundle);
     return c.json({
       sessionId: session.id,

@@ -107,8 +107,19 @@ export function mountAction(app: Hono, env: HttpEnv): void {
       return jsonError(c, 404, (error as Error).message);
     }
 
-    const turn = actionToTurn(action);
+      const turn = actionToTurn(action);
     if (turn.selectedRef !== null) session.screenContext.selectedRef = turn.selectedRef;
+    // A rail pill is the only way to choose among several processes; the goal it
+    // names must exist in the target's compiled set, or the rail would show steps
+    // for a process the prose no longer describes.
+    if (action.name === "select_goal") {
+      const goalId = action.context?.["goalId"];
+      const known = bundle.processes.some((process) => process.id === goalId);
+      if (typeof goalId !== "string" || !known) {
+        return jsonError(c, 400, `unknown goal "${String(goalId)}" for target "${session.targetId}"`);
+      }
+      session.activeGoal = goalId;
+    }
     return streamResponse(openTurn(env, session, bundle, [{ role: "user", text: turn.text }]));
   });
 }
