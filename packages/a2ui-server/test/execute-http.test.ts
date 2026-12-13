@@ -1,0 +1,507 @@
+import { describe, expect, test } from "bun:test";
+import { createApp, openapiDoc } from "@a2ui/mock-orders";
+import type { ApiProfile, SessionState } from "@a2ui/shared-protocol";
+import type { TargetConfig } from "../src/config";
+import { putResult } from "../src/dataset/store";
+import { classifyOperations } from "../src/openapi/classify";
+import { parseOperations } from "../src/openapi/parser";
+import type { OperationDescriptor } from "../src/openapi/parser";
+import { createServer } from "../src/server";
+import type { ServerDeps, TargetBundle } from "../src/server";
+import { createSessionStore } from "../src/session/store";
+import type { SessionStore } from "../src/session/store";
+import type { AbortSignalApi, FetchLike, FetchResponseLike, RequestInitLike } from "../src/runtime";
+import { targetRequest } from "../src/target/client";
+import { composeProposal } from "../src/write/compose";
+import { executeProposal, undoProposal } from "../src/write/execute";
+
+/**
+ * The write path against the real in-memory mock, over `app.fetch`.
+ *
+ * No port and no network: the mock is a Hono app, and a `FetchLike` that forwards
+ * into `app.fetch` is the same seam the server uses in production, so the request
+ * construction, the ETag round trip and the 422 body all cross a genuine handler.
+ */
+
+const MOCK_BASE = "http://mock.test";
+
+/** The mock is a `Hono`, whose `fetch` takes a `Request` and answers a `Response`. */
+function mockFetch(app: ReturnType<typeof createApp>): FetchLike {
+  return async (url: string, init: RequestInitLike): Promise<FetchResponseLike> => {
+    const request = new Request(url, {
+      method: init.method ?? "GET",
+      ...(init.headers === undefined ? {} : { headers: init.headers }),
+      ...(init.body === undefined ? {} : { body: init.body }),
+    });
+    const response = await app.fetch(request);
+    const text = await response.text();
+    return {
+      status: response.status,
+      headers: {
+        forEach(callback: (value: string, key: string) => void): void {
+          response.headers.forEach((value, key) => callback(value, key));
+        },
+      },
+      text: async () => text,
+    };
+  };
+}
+
+const SIGNALS: AbortSignalApi = { timeout: () => ({ aborted: false }) };
+
+const CFG: TargetConfig = {
+  id: "orders",
+  title: "Orders & Refunds",
+  openapiPath: "/specs/orders.json",
+  baseUrl: MOCK_BASE,
+  processPaths: [],
+  models: { render: "render", plan: "plan" },
+  allow: { methods: ["GET", "POST", "PATCH"], paths: ["*"] },
+};
+
+const SPEC = openapiDoc();
+const ALL_OPERATIONS = parseOperations(JSON.stringify(SPEC), MOCK_BASE);
+const { business } = classifyOperations(ALL_OPERATIONS, undefined, CFG.allow);
+
+function operation(id: string): OperationDescriptor {
+  const found = business.find((candidate) => candidate.id === id);
+  if (found === undefined) throw new Error(`operation ${id} is not in the classified mock spec`);
+  return found;
+}
+
+const GET_ORDER = operation("GetOrder");
+const UPDATE_ORDER = operation("UpdateOrder");
+const CREATE_REFUND = operation("CreateRefund");
+
+const PROFILE: ApiProfile = {
+  version: 1,
+  targetId: "orders",
+  specHash: "spec-hash",
+  promptVersion: "v1",
+  model: "m",
+  generatedAt: "2026-01-01T00:00:00.000Z",
+  groups: [{ id: "orders", title: "Orders", purpose: "", operationIds: business.map((op) => op.id) }],
+  operations: {},
+};
+
+const BUNDLE: TargetBundle = { config: CFG, operations: business, profile: PROFILE, processes: [] };
+
+function session(): SessionState {
+  return createSessionStore().getOrCreate("s1", "orders");
+}
+
+/** One read through the server's own client, stored with the etag a write needs. */
+async function readOrder(
+  s: SessionState,
+  fetchImpl: FetchLike,
+  id: string,
+): Promise<{ key: string; data: Record<string, unknown> }> {
+  const response = await targetRequest(
+    CFG,
+    GET_ORDER,
+    { params: { id } },
+    fetchImpl,
+    SIGNALS,
+  );
+  expect(response.status).toBe(200);
+  const etag = response.headers["etag"];
+  expect(etag).toBeDefined();
+  const stored = putResult(
+    s,
+    {
+      operationId: GET_ORDER.id,
+      params: { id },
+      data: response.json,
+      ...(etag === undefined ? {} : { etag }),
+    },
+    () => 1_700_000_000_000,
+  );
+  return { key: stored.key, data: response.json as Record<string, unknown> };
+}
+
+describe("PATCH against the mock: compose, execute, undo", () => {
+  test("the order changes, then returns to its original status with a further-bumped etag", async () => {
+    const app = createApp();
+    const fetchImpl = mockFetch(app);
+    const s = session();
+
+    const read = await readOrder(s, fetchImpl, "o-42");
+    expect(read.data["status"]).toBe("delivered");
+    expect(read.data["etag"]).toBe('"o-42-v1"');
+
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    expect(composed.ok).toBe(true);
+    if (!composed.ok) return;
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    expect(composed.proposal.headers).toEqual({ "If-Match": '"o-42-v1"' });
+
+    const executed = await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: business,
+      fetchImpl,
+      signalFactory: SIGNALS,
+      now: () => 1_700_000_000_000,
+    });
+    expect(executed.ok).toBe(true);
+    if (!executed.ok) return;
+    expect(executed.undoAvailable).toBe(true);
+    expect((executed.result as Record<string, unknown>)["status"]).toBe("shipped");
+    expect((executed.result as Record<string, unknown>)["etag"]).toBe('"o-42-v2"');
+
+    const afterExecute = await targetRequest(CFG, GET_ORDER, { params: { id: "o-42" } }, fetchImpl, SIGNALS);
+    expect((afterExecute.json as Record<string, unknown>)["status"]).toBe("shipped");
+
+    const undone = await undoProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      cfg: CFG,
+      operations: business,
+      fetchImpl,
+      signalFactory: SIGNALS,
+      now: () => 1_700_000_000_000 + 5_000,
+    });
+    expect(undone.ok).toBe(true);
+    expect(undone.message).toContain("undone");
+
+    const restored = await targetRequest(CFG, GET_ORDER, { params: { id: "o-42" } }, fetchImpl, SIGNALS);
+    expect((restored.json as Record<string, unknown>)["status"]).toBe("delivered");
+    expect((restored.json as Record<string, unknown>)["etag"]).toBe('"o-42-v3"');
+    expect(restored.headers["etag"]).toBe('"o-42-v3"');
+  });
+
+  test("the read dataset this write invalidates is gone after execution", async () => {
+    const app = createApp();
+    const fetchImpl = mockFetch(app);
+    const s = session();
+    const read = await readOrder(s, fetchImpl, "o-42");
+
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    expect(composed.proposal.invalidate).toContain(read.key);
+
+    await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: business,
+      fetchImpl,
+      signalFactory: SIGNALS,
+      now: () => 1,
+    });
+    expect(s.datasets.has(read.key)).toBe(false);
+  });
+});
+
+describe("CreateRefund against a pending order", () => {
+  test("the mock's exact 422 message arrives as fieldErrors", async () => {
+    const app = createApp();
+    const fetchImpl = mockFetch(app);
+    const s = session();
+    const read = await readOrder(s, fetchImpl, "o-pending");
+
+    const composed = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { orderId: read.key, currency: read.key },
+        overrides: { amount: 100, reason: "damaged" },
+      },
+      operations: business,
+      now: () => 1,
+    });
+    expect(composed.ok).toBe(true);
+    if (!composed.ok) return;
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    expect(composed.proposal.undoable).toBe(false);
+
+    const executed = await executeProposal({
+      session: s,
+      proposalId: composed.proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: business,
+      fetchImpl,
+      signalFactory: SIGNALS,
+      now: () => 1,
+    });
+
+    expect(executed.ok).toBe(false);
+    if (executed.ok) return;
+    expect(executed.kind).toBe("validation");
+    expect(executed.fieldErrors).toEqual([
+      { field: "orderId", message: "Refund allowed only for delivered orders" },
+    ]);
+    expect(composed.proposal.execution).toBeUndefined();
+  });
+});
+
+function deps(
+  sessions: SessionStore,
+  fetchImpl: FetchLike,
+  overrides: Partial<ServerDeps> = {},
+): ServerDeps {
+  return {
+    target: () => BUNDLE,
+    sessions,
+    fetchImpl,
+    now: () => 1_700_000_000_000,
+    defaultTargetId: "orders",
+    metricSink: () => {},
+    ...overrides,
+  };
+}
+
+function post(body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+describe("POST /api/execute", () => {
+  let sharedSessions: SessionStore;
+  let sharedFetch: FetchLike;
+
+  async function withProposal(): Promise<{
+    app: ReturnType<typeof createServer>;
+    sessions: SessionStore;
+    proposalId: string;
+  }> {
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const fetchImpl = mockFetch(createApp());
+    sharedSessions = sessions;
+    sharedFetch = fetchImpl;
+    const read = await readOrder(s, fetchImpl, "o-42");
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    const app = createServer(deps(sessions, fetchImpl));
+    return { app, sessions, proposalId: composed.proposal.id };
+  }
+
+  test("a success answers 200 with the result and undoAvailable", async () => {
+    const { app, proposalId } = await withProposal();
+    const res = await app.request("/api/execute", post({ sessionId: "s1", proposalId, values: {} }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body["ok"]).toBe(true);
+    expect(body["undoAvailable"]).toBe(true);
+    expect((body["result"] as Record<string, unknown>)["status"]).toBe("shipped");
+  });
+
+  test("a validation failure with fieldErrors is 422", async () => {
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const fetchImpl = mockFetch(createApp());
+    const read = await readOrder(s, fetchImpl, "o-pending");
+    const composed = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { orderId: read.key, currency: read.key },
+        overrides: { amount: 100 },
+      },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    const app = createServer(deps(sessions, fetchImpl));
+
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId: composed.proposal.id, values: {} }),
+    );
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body["error"]).toEqual(expect.any(String));
+    expect(body["fieldErrors"]).toEqual([
+      { field: "orderId", message: "Refund allowed only for delivered orders" },
+    ]);
+  });
+
+  test("a validation failure without fieldErrors is 400", async () => {
+    const { app, proposalId } = await withProposal();
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId, values: { currency: "EUR" } }),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body["error"])).toContain("currency");
+  });
+
+  test("an expired proposal is 409", async () => {
+    const { app, proposalId } = await withProposal();
+    const lateServer = createServer(
+      deps(sharedSessions, sharedFetch, { now: () => 1_700_000_000_000 + 11 * 60 * 1000 }),
+    );
+    expect(app).toBeDefined();
+    const res = await lateServer.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId, values: {} }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  test("a target error is 502", async () => {
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const fetchImpl = mockFetch(createApp());
+    const read = await readOrder(s, fetchImpl, "o-42");
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+
+    const failing: FetchLike = async () => ({
+      status: 500,
+      headers: { forEach: () => {} },
+      text: async () => JSON.stringify({ error: "boom" }),
+    });
+    const app = createServer(deps(sessions, failing));
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId: composed.proposal.id, values: {} }),
+    );
+    expect(res.status).toBe(502);
+  });
+
+  test("an unknown session is 400 naming it", async () => {
+    const { app, proposalId } = await withProposal();
+    const res = await app.request("/api/execute", post({ sessionId: "nope", proposalId, values: {} }));
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body["error"])).toContain("nope");
+  });
+
+  test("a body carrying targetId is rejected", async () => {
+    const { app, proposalId } = await withProposal();
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId, values: {}, targetId: "petstore" }),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body["error"])).toContain("targetId");
+  });
+
+  test("a non-object values field is rejected", async () => {
+    const { app, proposalId } = await withProposal();
+    const res = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId, values: "many" }),
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /api/undo", () => {
+  test("a successful undo answers 200 with the message", async () => {
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const fetchImpl = mockFetch(createApp());
+    const read = await readOrder(s, fetchImpl, "o-42");
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+
+    const app = createServer(deps(sessions, fetchImpl));
+    const executed = await app.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId: composed.proposal.id, values: {} }),
+    );
+    expect(executed.status).toBe(200);
+
+    const undone = await app.request(
+      "/api/undo",
+      post({ sessionId: "s1", proposalId: composed.proposal.id }),
+    );
+    expect(undone.status).toBe(200);
+    const body = (await undone.json()) as Record<string, unknown>;
+    expect(body["ok"]).toBe(true);
+    expect(String(body["message"])).toContain("undone");
+  });
+
+  test("a refused undo is 409 carrying the reason", async () => {
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const fetchImpl = mockFetch(createApp());
+    const read = await readOrder(s, fetchImpl, "o-42");
+    const composed = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key }, overrides: { status: "shipped" } },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    if (!composed.ok) throw new Error(composed.error);
+    s.proposals.set(composed.proposal.id, composed.proposal);
+
+    // The first server let the execute through; the second runs the undo past the
+    // window, which is the honest refusal the route must report as 409.
+    const executeApp = createServer(deps(sessions, fetchImpl));
+    await executeApp.request(
+      "/api/execute",
+      post({ sessionId: "s1", proposalId: composed.proposal.id, values: {} }),
+    );
+    const lateApp = createServer(
+      deps(sessions, fetchImpl, { now: () => 1_700_000_000_000 + 60_000 }),
+    );
+    const undone = await lateApp.request(
+      "/api/undo",
+      post({ sessionId: "s1", proposalId: composed.proposal.id }),
+    );
+    expect(undone.status).toBe(409);
+    const body = (await undone.json()) as Record<string, unknown>;
+    expect(body["ok"]).toBe(false);
+    expect(String(body["error"])).toContain("15 second");
+  });
+
+  test("a body carrying targetId is rejected", async () => {
+    const sessions = createSessionStore();
+    sessions.getOrCreate("s1", "orders");
+    const app = createServer(deps(sessions, mockFetch(createApp())));
+    const res = await app.request(
+      "/api/undo",
+      post({ sessionId: "s1", proposalId: "p-x", targetId: "petstore" }),
+    );
+    expect(res.status).toBe(400);
+  });
+});

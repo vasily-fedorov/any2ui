@@ -20,6 +20,13 @@ export interface OperationDescriptor {
   bodySchema?: OperationInput["bodySchema"];
   effect: Effect;
   adminOnly: boolean;
+  /**
+   * Permission scopes the profile declares. Not inferable from the spec, so the
+   * parser starts empty and the classifier fills it from a profile entry; a 403
+   * names these so the refusal explains what was missing rather than only that
+   * something was.
+   */
+  requires: string[];
   descriptionForLlm: string;
 }
 
@@ -79,6 +86,7 @@ export function parseOperations(specText: string, baseUrl?: string): OperationDe
     ...(operation.bodySchema === undefined ? {} : { bodySchema: operation.bodySchema }),
     effect: effectForMethod(operation.method),
     adminOnly: false,
+    requires: [],
     descriptionForLlm: fallbackDescription(operation.summary, operation.description),
   }));
 }

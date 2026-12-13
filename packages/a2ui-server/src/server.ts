@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { loadConfig } from "./config";
 import { mountAction } from "./http/action";
 import { mountChat } from "./http/chat";
+import { mountExecute } from "./http/execute";
 import { createHttpEnv, jsonError, refreshHealth } from "./http/context";
 import type { ServerDeps, TargetBundle } from "./http/context";
 import { classifyOperations } from "./openapi/classify";
@@ -16,6 +17,11 @@ export { parseTurnMessages } from "./http/context";
 export type { ParsedTurnMessages, TurnMessagesResult } from "./http/context";
 export { actionOf, actionToTurn } from "./http/action";
 export type { ChatRequestBody } from "./http/chat";
+export { mountExecute } from "./http/execute";
+export { composeProposal, nextProposalId, PROPOSAL_TTL_MS } from "./write/compose";
+export type { ComposeInput, ComposeResult, ToolArgs } from "./write/compose";
+export { executeProposal, UNDO_WINDOW_MS, undoProposal } from "./write/execute";
+export type { ExecuteInput, ExecuteResult, UndoInput, UndoResult } from "./write/execute";
 export { chunkResponse, createChunkEmitter, streamResponse, toUiChunks } from "./http/stream";
 
 /** Loads a target by id: config, spec parse, classification, profile. */
@@ -55,6 +61,7 @@ export function createServer(deps: ServerDeps): Hono {
 
   mountChat(app, env);
   mountAction(app, env);
+  mountExecute(app, env);
 
   app.get("/api/session", async (c) => {
     const id = c.req.query("sessionId");

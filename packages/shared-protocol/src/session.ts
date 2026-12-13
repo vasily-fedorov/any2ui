@@ -7,18 +7,38 @@ export interface DatasetEntry {
   rows?: unknown[];
 }
 
+/**
+ * One frozen write, waiting for a human confirmation (design §7).
+ *
+ * Everything a call needs is resolved at compose time and stored, because the
+ * confirmation may arrive turns later: re-resolving then would send a body the
+ * human never saw. `body` therefore holds deep-copied values, never a dataset
+ * reference, and `execution` is the only field a successful execute writes.
+ */
 export interface Proposal {
   id: string;
   operationId: string;
   method: string;
   path: string;
+  /** Path and query values resolved at compose time; `{}` when the operation has none. */
+  params: Record<string, unknown>;
   body: unknown;
   headers: Record<string, string>;
   diff: Array<{ field: string; from?: unknown; to: unknown }>;
   preImage?: unknown;
+  /** Permission scopes the profile declares, so a 403 can name what was missing. */
+  requires: string[];
+  /** The compensating call, or null when undo is not expressible. */
+  undo: { operationId: string; method: string; path: string } | null;
+  /** Body fields the human may still fill; execute accepts `values` only for these. */
+  userFields: string[];
+  /** Dataset keys this write makes stale; execute deletes exactly these. */
+  invalidate: string[];
   undoable: boolean;
   createdAt: string;
   expiresAt: string;
+  /** Written by a successful execute; `at` drives the 15 s undo window. */
+  execution?: { at: string; result: unknown; etag?: string };
 }
 
 /** Health of the connected target, shared by session state and stream parts. */

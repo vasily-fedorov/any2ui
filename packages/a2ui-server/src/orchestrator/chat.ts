@@ -2,8 +2,10 @@ import type {
   ApiProfile,
   A2uiComponent,
   A2uiWireMessage,
+  FormField,
   GoalPill,
   ProcessSpec,
+  Proposal,
   SessionState,
 } from "@a2ui/shared-protocol";
 import { sha256Hex } from "@a2ui/shared-protocol/openapi";
@@ -24,6 +26,8 @@ import { targetRequest as defaultTargetRequest } from "../target/client";
 import type { TargetRequestOptions, TargetResponse } from "../target/client";
 import { buildTools } from "../tools/build";
 import type { ToolDefinition } from "../tools/build";
+import { composeProposal } from "../write/compose";
+import type { ToolArgs } from "../write/compose";
 import type { DataGoalsPart, DataHealthPart, DataSurfacePart } from "@a2ui/shared-protocol";
 
 /**
@@ -316,13 +320,95 @@ function readArgs(args: unknown): Parsed<Record<string, unknown>> {
       ok: false,
       error:
         "read tools take values from `params`; `from`/`overrides`/`userFields` belong to " +
-        "write tools, which are not executable in this build",
+        "write tools",
     };
   }
   const params = args["params"];
   if (params === undefined) return { ok: true, value: {} };
   if (!isRecord(params)) return { ok: false, error: "`params` must be an object" };
   return { ok: true, value: params };
+}
+
+/**
+ * Write-tool args as the `ToolArgs` contract.
+ *
+ * Each member is validated by shape here rather than left to compose: a `from` that
+ * arrived as an array would otherwise be coerced into an empty map and compose a
+ * body from nothing, which looks like the model's call succeeded.
+ */
+function writeArgsFrom(args: unknown): Parsed<ToolArgs> {
+  if (args === undefined || args === null) return { ok: true, value: {} };
+  if (!isRecord(args)) return { ok: false, error: "tool arguments must be an object" };
+
+  const from = args["from"];
+  if (from !== undefined) {
+    if (!isRecord(from)) return { ok: false, error: "`from` must be an object of name to dataset key" };
+    for (const [name, value] of Object.entries(from)) {
+      if (typeof value !== "string") {
+        return { ok: false, error: `from.${name} must be a dataset key string` };
+      }
+    }
+  }
+
+  const overrides = args["overrides"];
+  if (overrides !== undefined && !isRecord(overrides)) {
+    return { ok: false, error: "`overrides` must be an object of body fields" };
+  }
+
+  const params = args["params"];
+  if (params !== undefined && !isRecord(params)) {
+    return { ok: false, error: "`params` must be an object" };
+  }
+
+  const userFields = args["userFields"];
+  if (userFields !== undefined) {
+    if (!Array.isArray(userFields)) return { ok: false, error: "`userFields` must be an array of names" };
+    for (const name of userFields) {
+      if (typeof name !== "string") return { ok: false, error: "`userFields` must hold strings" };
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...(isRecord(params) ? { params } : {}),
+      ...(isRecord(from) && Object.keys(from).length > 0 ? { from: from as Record<string, string> } : {}),
+      ...(isRecord(overrides) ? { overrides } : {}),
+      ...(Array.isArray(userFields) ? { userFields: userFields as string[] } : {}),
+    },
+  };
+}
+
+/**
+ * The tool result for a stored proposal.
+ *
+ * Carries everything the model needs to render the right component and nothing it
+ * could mistake for an outcome: the id, the frozen body, the fields still missing,
+ * and whether an undo will exist. A false `undoable` is stated rather than omitted,
+ * because a model that assumes an undo would promise one the server cannot honour.
+ */
+function describeProposal(proposal: Proposal, missingFields: readonly FormField[]): string {
+  const lines = [
+    `${proposal.operationId} composed as proposal ${proposal.id}; nothing has been sent yet.`,
+    `method: ${proposal.method} ${proposal.path}`,
+    `body: ${JSON.stringify(proposal.body)}`,
+    `undoable: ${proposal.undoable ? "true" : "false"}`,
+  ];
+  if (missingFields.length > 0) {
+    const fields = missingFields.map((field) => field.name).join(", ");
+    lines.push(`missingFields: ${fields} (collect them in a FormCard and submit them)`);
+  }
+  if (proposal.diff.length > 0) {
+    const changes = proposal.diff
+      .map((entry) => `${entry.field}: ${JSON.stringify(entry.from ?? null)} -> ${JSON.stringify(entry.to)}`)
+      .join("; ");
+    lines.push(`diff: ${changes}`);
+  }
+  lines.push(
+    `render a ${missingFields.length > 0 ? "FormCard" : "ConfirmCard"} whose submitAction names ` +
+      `this proposal, with event "confirm"`,
+  );
+  return lines.join("\n");
 }
 
 /** Short human description of a failed fetch, for the model's tool result. */
@@ -455,11 +541,28 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     toolCalls.push(call.name);
 
     if (!tool.readOnly) {
-      return {
-        content:
-          `${call.name} is a write operation (${tool.effect}). Writes never run directly: the ` +
-          "confirmation flow is not part of this build, so tell the user the action was not performed.",
-      };
+      const op = opById.get(tool.operationId);
+      if (op === undefined) {
+        return { content: `internal: operation "${tool.operationId}" is not in the classified list` };
+      }
+
+      const writeArgs = writeArgsFrom(call.args);
+      if (!writeArgs.ok) return { content: writeArgs.error };
+
+      const composed = composeProposal({
+        session: ctx.session,
+        op,
+        args: writeArgs.value,
+        operations: ctx.operations,
+        now,
+      });
+      if (!composed.ok) return { content: composed.error };
+
+      // A write stops here on purpose: the proposal is frozen and stored, and only
+      // a confirmed `/api/execute` may perform HTTP. Returning the id is how the
+      // model learns the value it must put into `submitAction`.
+      ctx.session.proposals.set(composed.proposal.id, composed.proposal);
+      return { content: describeProposal(composed.proposal, composed.missingFields) };
     }
 
     const parsed = readArgs(call.args);
@@ -480,9 +583,15 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       return { content: `${call.name} failed: ${describeFailure(response.status, response.json)}` };
     }
 
+    const etag = response.headers["etag"];
     const stored = putResult(
       ctx.session,
-      { operationId: op.id, data: response.json, params: parsed.value },
+      {
+        operationId: op.id,
+        data: response.json,
+        params: parsed.value,
+        ...(etag === undefined ? {} : { etag }),
+      },
       now,
     );
     readHappened = true;

@@ -174,6 +174,7 @@ export function classifyOperations(
             ...operation,
             effect: entry.effect,
             adminOnly: entry.adminOnly,
+            requires: entry.requires,
             descriptionForLlm: descriptionFromProfile(entry),
           };
     business.push(enriched);

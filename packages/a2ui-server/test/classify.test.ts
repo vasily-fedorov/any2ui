@@ -19,6 +19,7 @@ const ops: OperationDescriptor[] = [
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
   },
   {
@@ -30,6 +31,7 @@ const ops: OperationDescriptor[] = [
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
   },
   {
@@ -41,6 +43,7 @@ const ops: OperationDescriptor[] = [
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
   },
 ];
@@ -69,6 +72,7 @@ function descriptor(overrides: Partial<OperationDescriptor> & { id: string }): O
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
     ...overrides,
   };
@@ -256,6 +260,25 @@ describe("business classification", () => {
     const { business } = classifyOperations(input, profile, ALLOW_ALL);
     expect(business[0]?.descriptionForLlm).toBe("spec text");
     expect(business[0]?.effect).toBe("read");
+  });
+
+  test("a profile entry's requires list reaches the descriptor; absent stays empty", () => {
+    const profile = profileWith({
+      Admin: entry("Admin", { path: "/thing/Admin", requires: ["manage_system"] }),
+      Plain: entry("Plain", { path: "/thing/Plain" }),
+    });
+    const input = [
+      descriptor({ id: "Admin", path: "/thing/Admin" }),
+      descriptor({ id: "Plain", path: "/thing/Plain" }),
+      descriptor({ id: "Unprofiled", path: "/thing/Unprofiled" }),
+    ];
+    const { business } = classifyOperations(input, profile, ALLOW_ALL);
+    const byId = new Map(business.map((operation) => [operation.id, operation]));
+    // The 403 message names these, so a silently dropped list would degrade an
+    // honest refusal into a generic one.
+    expect(byId.get("Admin")?.requires).toEqual(["manage_system"]);
+    expect(byId.get("Plain")?.requires).toEqual([]);
+    expect(byId.get("Unprofiled")?.requires).toEqual([]);
   });
 
   test("buckets are disjoint and preserve spec order within a bucket", () => {

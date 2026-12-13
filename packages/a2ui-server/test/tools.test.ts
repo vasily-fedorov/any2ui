@@ -18,6 +18,7 @@ function op(overrides: Partial<OperationDescriptor> & { id: string }): Operation
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
     ...overrides,
   };

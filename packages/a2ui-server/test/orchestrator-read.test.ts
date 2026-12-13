@@ -35,6 +35,7 @@ function op(overrides: Partial<OperationDescriptor> & { id: string }): Operation
     parameters: [],
     effect: "read",
     adminOnly: false,
+    requires: [],
     descriptionForLlm: "",
     ...overrides,
   };
@@ -136,6 +137,8 @@ async function collect(
     messages?: TurnContext["messages"];
     withoutProfile?: boolean;
     clock?: number[];
+    /** Response headers as the target client hands them back: keys lower-cased. */
+    headers?: Record<string, string>;
   } = {},
 ): Promise<Harness> {
   const script = scriptedLlm(steps);
@@ -165,7 +168,7 @@ async function collect(
       targetCalls.push({ operationId: operation.id, options: requestOptions });
       return {
         status: options.status ?? 200,
-        headers: {},
+        headers: options.headers ?? {},
         json: options.data ?? PETS,
       };
     },
@@ -312,7 +315,13 @@ describe("read turn", () => {
   });
 
   test("write-операция не исполняется и не ударяет по таргету", async () => {
-    const deletePet = op({ id: "DeletePet", method: "DELETE", path: "/pet/{petId}", effect: "delete" });
+    const deletePet = op({
+      id: "DeletePet",
+      method: "DELETE",
+      path: "/pet/{petId}",
+      effect: "delete",
+      parameters: [{ name: "petId", in: "path", required: true, schema: { type: "integer" } }],
+    });
     const session = createSessionStore().getOrCreate("s1", "petstore");
     const script = scriptedLlm([
       [
@@ -342,8 +351,156 @@ describe("read turn", () => {
     }
     expect(calls).toEqual([]);
     expect(chunks.some((chunk) => chunk.type === "data-surface")).toBe(false);
+    // The write is composed and stored, never sent: the old refusal is gone, the
+    // guarantee it encoded (no HTTP without confirmation) is not.
+    expect(session.proposals.size).toBe(1);
+    const [proposal] = [...session.proposals.values()];
+    expect(proposal?.operationId).toBe("DeletePet");
     const toolMessage = script.requests[1]?.messages.find((message) => message.role === "tool");
-    expect(toolMessage?.role === "tool" ? toolMessage.content : "").toContain("write operation");
+    const content = toolMessage?.role === "tool" ? toolMessage.content : "";
+    expect(content).toContain(proposal!.id);
+    expect(content).toContain("nothing has been sent yet");
+  });
+});
+
+describe("read persists the target ETag", () => {
+  test("a read whose response carries ETag stores it on the dataset entry", async () => {
+    const h = await collect(
+      [
+        [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+        textOnlyStream("ok"),
+      ],
+      { data: { id: "o-42", etag: "\"o-42-v1\"" }, headers: { etag: "\"o-42-v1\"" } },
+    );
+
+    const [key] = [...h.ctx.session.datasets.keys()];
+    expect(key).toBeDefined();
+    expect(h.ctx.session.datasets.get(key!)?.etag).toBe("\"o-42-v1\"");
+  });
+
+  test("a read without an ETag header leaves the property absent, not empty", async () => {
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+      textOnlyStream("ok"),
+    ]);
+
+    const [key] = [...h.ctx.session.datasets.keys()];
+    expect(key).toBeDefined();
+    // `exactOptionalPropertyTypes` makes absent and `undefined` different states,
+    // and the write path distinguishes an unknown precondition from a known one by
+    // presence alone, so an absent header must not create the key.
+    expect("etag" in h.ctx.session.datasets.get(key!)!).toBe(false);
+  });
+});
+
+describe("write tool-call becomes a stored proposal", () => {
+  test("a write composes and returns its proposalId without touching the target", async () => {
+    const refund = op({
+      id: "CreateRefund",
+      method: "POST",
+      path: "/refunds",
+      effect: "create",
+      bodySchema: {
+        required: ["orderId", "amount"],
+        properties: {
+          orderId: { type: "string" },
+          amount: { type: "number" },
+          reason: { type: "string" },
+        },
+      },
+    });
+    const session = createSessionStore().getOrCreate("s1", "petstore");
+    session.datasets.set("entity:order:o-42", {
+      key: "entity:order:o-42",
+      operationId: "entity:order",
+      fetchedAt: new Date(0).toISOString(),
+      data: { id: "o-42", currency: "USD" },
+    });
+
+    const script = scriptedLlm([
+      [
+        {
+          type: "tool-call",
+          id: "c1",
+          name: "CreateRefund",
+          args: { from: { orderId: "entity:order:o-42" }, overrides: { reason: "damaged" } },
+        },
+        { type: "finish", usage: USAGE },
+      ],
+      textOnlyStream("Готово."),
+    ]);
+    const calls: string[] = [];
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn({
+      session,
+      config: CONFIG,
+      processes: [],
+      operations: [refund],
+      messages: [{ role: "user", text: "refund order 42" }],
+      model: "render-model",
+      llmClient: script.llm,
+      metricSink: () => {},
+      now: () => 1_700_000_000_000,
+      targetRequest: async (_cfg, operation) => {
+        calls.push(operation.id);
+        return { status: 200, headers: {}, json: {} };
+      },
+    })) {
+      chunks.push(chunk);
+    }
+
+    // The write path never performs HTTP: the confirmation flow owns that.
+    expect(calls).toEqual([]);
+    expect(session.proposals.size).toBe(1);
+    const [proposal] = [...session.proposals.values()];
+    expect(proposal?.operationId).toBe("CreateRefund");
+    expect(proposal?.body).toEqual({ orderId: "o-42", reason: "damaged" });
+
+    const toolMessage = script.requests[1]?.messages.find((message) => message.role === "tool");
+    const content = toolMessage?.role === "tool" ? toolMessage.content : "";
+    expect(content).toContain(proposal!.id);
+    expect(content).toContain("amount");
+    expect(content).toContain("undoable: false");
+  });
+
+  test("a compose error reaches the model as the tool result, not as a crash", async () => {
+    const refund = op({
+      id: "CreateRefund",
+      method: "POST",
+      path: "/refunds",
+      effect: "create",
+      bodySchema: {
+        required: ["orderId", "amount"],
+        properties: { orderId: { type: "string" }, amount: { type: "number" } },
+      },
+    });
+    const session = createSessionStore().getOrCreate("s1", "petstore");
+    const script = scriptedLlm([
+      [
+        { type: "tool-call", id: "c1", name: "CreateRefund", args: { from: { orderId: "entity:order:o-99" } } },
+        { type: "finish", usage: USAGE },
+      ],
+      textOnlyStream("Не удалось."),
+    ]);
+    for await (const _chunk of runTurn({
+      session,
+      config: CONFIG,
+      processes: [],
+      operations: [refund],
+      messages: [{ role: "user", text: "refund order 99" }],
+      model: "render-model",
+      llmClient: script.llm,
+      metricSink: () => {},
+      now: () => 0,
+    })) {
+      void _chunk;
+    }
+
+    expect(session.proposals.size).toBe(0);
+    const toolMessage = script.requests[1]?.messages.find((message) => message.role === "tool");
+    const content = toolMessage?.role === "tool" ? toolMessage.content : "";
+    expect(content).toContain("entity:order:o-99");
+    expect(content).toContain("does not exist");
   });
 });
 

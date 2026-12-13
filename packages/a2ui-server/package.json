@@ -24,6 +24,7 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
+    "@a2ui/mock-orders": "workspace:*",
     "bun-types": "1.3.14",
     "typescript": "5.7.2"
   }

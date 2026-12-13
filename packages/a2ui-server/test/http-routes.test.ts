@@ -32,6 +32,7 @@ const GET_PETS: OperationDescriptor = {
   parameters: [{ name: "status", in: "query", required: false, schema: { type: "string" } }],
   effect: "read",
   adminOnly: false,
+  requires: [],
   descriptionForLlm: "Find pets by status",
 };
 

@@ -62,6 +62,12 @@ describe("parseOperations", () => {
     expect("bodySchema" in (ops[0] ?? {})).toBe(false);
   });
 
+  test("requires defaults to an empty list: the spec declares no scopes", () => {
+    // The 403 sentence names the operation's scopes, so the descriptor always
+    // carries the list; the parser has no authority to invent one.
+    for (const operation of parseOperations(MINIMAL)) expect(operation.requires).toEqual([]);
+  });
+
   test("uses the canonical parser: real petstore yields the profiler's 19 operations", () => {
     const spec = readFileSync(join(workspaceRoot(), "specs", "petstore.yaml"), "utf8");
     const ops = parseOperations(spec);
