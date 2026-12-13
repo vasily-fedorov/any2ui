@@ -37,7 +37,7 @@ have across turns, so the ratio is evidence about the cache and not about luck.
 Turn 1 is **not** a cold start, and the numbers above would be misread as one:
 `var/metrics.jsonl` already held 65 lines with this same `prefixHash` and non-zero
 usage from earlier sessions — the most recent one with real usage was
-`2026-12-13T17:17:55.249Z` (20480 hits, 3h04m before this run), and the most recent
+`2026-12-13T17:17:55.249Z` (20480 hits, 3h03m before this run), and the most recent
 same-prefix line of any kind was a *failed* turn at `18:47:04.370Z` with
 `promptTokens: 0` — so the provider still had the prefix from those runs. What this
 run proves is the narrower and more useful thing: an unchanged prefix keeps being
