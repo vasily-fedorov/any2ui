@@ -74,6 +74,16 @@ describe("checkHealth deadline", () => {
     expect(snapshot.version).toBe("1.2.3");
   });
 
+  test("a 4xx on a declared health path is degraded, not down", async () => {
+    // The server answered, so the target is reachable; only the health endpoint
+    // is wrong. Calling that `down` would hide a live target behind a config bug.
+    const fetch: FetchLike = async () => ({ status: 404, headers: { forEach: () => {} }, text: async () => "" });
+    const snapshot = await checkHealth({ baseUrl: "http://target.test", healthPath: "/health" }, fetch);
+    expect(snapshot.status).toBe("degraded");
+    expect(snapshot.httpStatus).toBe(404);
+    expect(snapshot.message.length).toBeGreaterThan(0);
+  });
+
   test("no declared health path still reports unknown, never ok", async () => {
     const fetch: FetchLike = async () => ({ status: 204, headers: { forEach: () => {} }, text: async () => "" });
     const snapshot = await checkHealth({ baseUrl: "http://target.test" }, fetch);

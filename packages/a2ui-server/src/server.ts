@@ -1,22 +1,26 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { join } from "node:path";
-import { loadConfig, workspaceRoot } from "./config";
+import { listTargets, loadConfig, workspaceRoot } from "./config";
 import { mountAction } from "./http/action";
 import { mountChat } from "./http/chat";
 import { mountExecute } from "./http/execute";
-import { createHttpEnv, jsonError, refreshHealth } from "./http/context";
+import { createHttpEnv, jsonError } from "./http/context";
 import type { ServerDeps, TargetBundle } from "./http/context";
+import { mountSessionReads } from "./http/health";
+import { mountSessionConfig } from "./http/session-config";
 import { classifyOperations } from "./openapi/classify";
 import { parseOperations } from "./openapi/parser";
 import { readSpecText } from "./openapi/spec-file";
 import { loadCompiledProcesses } from "./process/artifacts";
-import { adoptDefaultGoal } from "./process/progress";
 import { loadProfile } from "./profile/load";
 import { runtimeConsole } from "./runtime";
-import { healthPart } from "./target/health";
 
 export type { ServerDeps, TargetBundle } from "./http/context";
+export { mountSessionReads, payloadFrom, sessionPayload } from "./http/health";
+export type { SessionDatasetSummary, SessionPayload } from "./http/health";
+export { mountSessionConfig } from "./http/session-config";
+export type { TargetAllowlist } from "./http/session-config";
 export { parseTurnMessages } from "./http/context";
 export type { ParsedTurnMessages, TurnMessagesResult } from "./http/context";
 export { actionOf, actionToTurn } from "./http/action";
@@ -68,7 +72,7 @@ export function loadTarget(targetId: string, options: LoadTargetOptions = {}): T
 
 /** The production dependency set: real config files, real profile, host fetch. */
 export function defaultDeps(overrides: Partial<ServerDeps> = {}): ServerDeps {
-  return { target: loadTarget, ...overrides };
+  return { target: loadTarget, targets: listTargets, ...overrides };
 }
 
 /**
@@ -91,39 +95,8 @@ export function createServer(deps: ServerDeps): Hono {
   mountChat(app, env);
   mountAction(app, env);
   mountExecute(app, env);
-
-  app.get("/api/session", async (c) => {
-    const id = c.req.query("sessionId");
-    if (id === undefined) return jsonError(c, 400, "sessionId query parameter is required");
-    const session = env.sessions.get(id);
-    if (session === undefined) return jsonError(c, 400, `unknown session "${id}"; open /api/chat first`);
-
-    let bundle: TargetBundle;
-    try {
-      bundle = await deps.target(session.targetId);
-    } catch (error) {
-      return jsonError(c, 404, (error as Error).message);
-    }
-    adoptDefaultGoal(session, bundle.processes);
-    const snapshot = await refreshHealth(env, session, bundle);
-    return c.json({
-      sessionId: session.id,
-      targetId: session.targetId,
-      title: bundle.config.title,
-      activeGoal: session.activeGoal,
-      health: healthPart(snapshot),
-      selectedRef: session.screenContext.selectedRef,
-      datasets: [...session.datasets.values()].map((entry) => ({
-        key: entry.key,
-        operationId: entry.operationId,
-        fetchedAt: entry.fetchedAt,
-      })),
-    });
-  });
-
-  app.get("/api/health", (c) =>
-    c.json({ status: "ok", service: "a2ui-server", time: new Date(env.now()).toISOString() }),
-  );
+  mountSessionReads(app, env);
+  mountSessionConfig(app, env, deps.targets ?? listTargets);
 
   app.notFound((c) => jsonError(c, 404, `no route for ${c.req.method} ${c.req.path}`));
 

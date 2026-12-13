@@ -92,6 +92,10 @@ export type { ServerChunk, ServerDataTypes, ServerUIMessage, StreamResponse } fr
 export { actionOf, actionToTurn, mountAction } from "./http/action";
 export type { ActionEnvelope } from "./http/action";
 export { mountChat } from "./http/chat";
+export { mountSessionReads, payloadFrom, sessionPayload } from "./http/health";
+export type { SessionDatasetSummary, SessionPayload } from "./http/health";
+export { mountSessionConfig } from "./http/session-config";
+export type { TargetAllowlist } from "./http/session-config";
 export type { ChatRequestBody } from "./http/chat";
 export { createServer, defaultDeps, loadTarget } from "./server";
 export type { ServerDeps, TargetBundle } from "./server";

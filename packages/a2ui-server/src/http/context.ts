@@ -29,6 +29,12 @@ export interface TargetBundle {
 export interface ServerDeps {
   /** Target lookup; `loadTarget` in production. Injected so tests skip the filesystem. */
   target: (targetId: string) => TargetBundle | Promise<TargetBundle>;
+  /**
+   * The switchable target ids; `listTargets` in production. The session switch
+   * validates against this before calling `target`, so a caller-supplied id is an
+   * allowlist entry or a `400`, never a path the loader reads.
+   */
+  targets?: () => readonly string[];
   sessions?: SessionStore;
   /** LLM factory per model name. Required for any route that runs a turn. */
   llm?: (model: string) => LlmStream;
