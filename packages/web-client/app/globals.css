@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * One token set, two themes. Every widget utility names a token from here, so a
+ * component never carries a raw colour and the dark theme needs no per-component
+ * overrides.
+ */
+:root {
+  color-scheme: light;
+  --canvas: #f5f4f0;
+  --panel: #ffffff;
+  --raised: #ecebe5;
+  --ink: #1d1c18;
+  --muted: #6a665d;
+  --line: #dfdcd3;
+  --accent: #0e5b47;
+  --accent-ink: #ffffff;
+  --ok: #14734c;
+  --warn: #8a5300;
+  --danger: #a92c23;
+  --danger-ink: #ffffff;
+  --radius-panel: 0.75rem;
+  --radius-control: 0.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #131312;
+    --panel: #1b1b18;
+    --raised: #25241f;
+    --ink: #f1efe9;
+    --muted: #a39f95;
+    --line: #34332c;
+    --accent: #74d6b2;
+    --accent-ink: #08251c;
+    --ok: #74d6b2;
+    --warn: #f0b45f;
+    --danger: #ff9188;
+    --danger-ink: #2a0b08;
+  }
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Browser surfaces, themed instead of left at the UA default. */
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+* {
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * The React renderer hosts a custom component in its own element; the host is
+ * inline by default, which would collapse the card layout.
+ */
+a2ui-react-datatable,
+a2ui-react-recordcard,
+a2ui-react-formcard,
+a2ui-react-confirmcard,
+a2ui-react-healthcard {
+  display: block;
+}
+
+/* The basic catalog's custom elements also default to inline. */
+a2ui-basic-column,
+a2ui-basic-row,
+a2ui-basic-card,
+a2ui-basic-list,
+a2ui-basic-text,
+a2ui-basic-button {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
