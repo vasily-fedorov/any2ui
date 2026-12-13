@@ -39,6 +39,18 @@ export type { SessionStore } from "./session/store";
 export { DIGEST_SAMPLE_SIZE, putEntity, putResult, resolveRef } from "./dataset/store";
 export type { Clock, PutEntityInput, PutOutcome, PutResultInput } from "./dataset/store";
 export {
+  CATALOG_ID,
+  basicComponentNames,
+  catalog,
+  catalogCompileErrors,
+  catalogComponentNames,
+  catalogSummaryForPrompt,
+  componentValidator,
+} from "./render/catalog";
+export type { CatalogDoc, CatalogValidationError, JsonSchema } from "./render/catalog";
+export { fallbackTableLayout, validateLayout } from "./render/layout";
+export type { LayoutValidation } from "./render/layout";
+export {
   DEFAULT_TIMEOUT_MS,
   TargetRequestError,
   TargetTimeoutError,
