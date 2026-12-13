@@ -97,6 +97,36 @@ function asNumber(value: unknown): number | null {
 }
 
 /**
+ * The comparator one column sorts by.
+ *
+ * TanStack's `basic` compares raw values, so a column whose numbers arrive as
+ * strings (`"10"` vs `"9"`, which is what a JSON dataset gives us) sorts
+ * lexicographically and reads as a defect in the table. Coercing through the same
+ * helpers `formatCell` uses keeps the order consistent with what the reader sees.
+ */
+export function compareCells(left: unknown, right: unknown, type: ColumnType = "text"): number {
+  if (left === right) return 0;
+  if (left === undefined || left === null) return 1;
+  if (right === undefined || right === null) return -1;
+  if (type === "number" || type === "currency") {
+    const leftNumber = asNumber(left);
+    const rightNumber = asNumber(right);
+    if (leftNumber !== null && rightNumber !== null) return leftNumber - rightNumber;
+  }
+  if (type === "date") {
+    const leftTime = asTime(left);
+    const rightTime = asTime(right);
+    if (leftTime !== null && rightTime !== null) return leftTime - rightTime;
+  }
+  return String(left).localeCompare(String(right), "en-US", { numeric: true });
+}
+
+function asTime(value: unknown): number | null {
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.getTime();
+}
+
+/**
  * A nested record's readable text.
  *
  * `String({...})` would print `[object Object]`, which tells the reader nothing.

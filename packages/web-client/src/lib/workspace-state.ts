@@ -31,6 +31,15 @@ export interface WorkspaceState {
    * *different* failure later.
    */
   dismissedNotices: ReadonlySet<string>;
+  /**
+   * Every notice key that has been shown, dismissed or not.
+   *
+   * A session can hold several notices at once — a failing turn with and without a
+   * layout produce different text — and the user only ever sees and dismisses the
+   * newest. Recording just that one key let the replay resurrect an older banner,
+   * so dismissal folds in everything shown up to that moment.
+   */
+  seenNotices: ReadonlySet<string>;
   appliedSurfaceParts: ReadonlySet<string>;
 }
 
@@ -41,6 +50,7 @@ export const initialWorkspaceState: WorkspaceState = {
   notice: null,
   noticeKey: null,
   dismissedNotices: new Set(),
+  seenNotices: new Set(),
   appliedSurfaceParts: new Set(),
 };
 
@@ -108,6 +118,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case "dismiss-notice": {
       if (state.notice === null) return state;
       const dismissed = new Set(state.dismissedNotices);
+      for (const key of state.seenNotices) dismissed.add(key);
       if (state.noticeKey !== null) dismissed.add(state.noticeKey);
       return { ...state, notice: null, noticeKey: null, dismissedNotices: dismissed };
     }
@@ -136,10 +147,12 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
           return { ...state, health: part.data };
         case "data-notice": {
           const key = stableStringify(part.data);
-          if (action.replay === true && state.dismissedNotices.has(key)) return state;
           if (state.noticeKey === key) return state;
+          if (action.replay === true && state.dismissedNotices.has(key)) return state;
           const next = { kind: part.data.kind, message: part.data.message } as const;
-          return { ...state, notice: next, noticeKey: key };
+          const seen = new Set(state.seenNotices);
+          seen.add(key);
+          return { ...state, notice: next, noticeKey: key, seenNotices: seen };
         }
       }
     }

@@ -101,7 +101,12 @@ export default function Page() {
       });
       for await (const message of readUIMessageStream<ServerUIMessage>({ stream })) {
         for (const part of message.parts) {
-          if (isDataUIPart(part)) dispatch({ type: "part", part, replay: true });
+          // This is live delivery, not a history replay: the parts of an action
+          // stream never enter `chat.messages`, so this loop is their only path to
+          // the reducer. Marking it `replay` would let an earlier dismissal swallow
+          // a genuine action failure; the per-part content keys already stop the
+          // growing stream snapshots from applying twice.
+          if (isDataUIPart(part)) dispatch({ type: "part", part });
         }
       }
     } catch (failure) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatCell, partitionFieldErrors, resolveRows, stabilize } from "../src/a2ui/widgets/logic";
+import { compareCells, formatCell, partitionFieldErrors, resolveRows, stabilize } from "../src/a2ui/widgets/logic";
 
 describe("DataTable cell formatter", () => {
   test("currency formats as USD money", () => {
@@ -98,4 +98,34 @@ describe("stable table identity", () => {
     expect(second).not.toBe(first);
     expect(second.value).toHaveLength(2);
   });
+
+describe("DataTable column comparator", () => {
+  test("string-encoded numbers sort numerically, not lexicographically", () => {
+    const rows = ["10", "9", "100", "2"];
+    expect([...rows].sort((a, b) => compareCells(a, b, "number"))).toEqual(["2", "9", "10", "100"]);
+  });
+
+  test("real numbers and currency values sort numerically", () => {
+    expect([...([1000, 9.5, 250])].sort((a, b) => compareCells(a, b, "currency"))).toEqual([9.5, 250, 1000]);
+  });
+
+  test("dates sort chronologically", () => {
+    const rows = ["2024-03-04", "2023-12-31", "2024-01-15"];
+    expect([...rows].sort((a, b) => compareCells(a, b, "date"))).toEqual([
+      "2023-12-31",
+      "2024-01-15",
+      "2024-03-04",
+    ]);
+  });
+
+  test("text sorts naturally, so item2 precedes item10", () => {
+    expect(["item10", "item2"].sort((a, b) => compareCells(a, b, "text"))).toEqual(["item2", "item10"]);
+  });
+
+  test("a missing value sorts last in both directions", () => {
+    expect(compareCells(undefined, 5, "number")).toBe(1);
+    expect(compareCells(5, null, "number")).toBe(-1);
+    expect(compareCells(undefined, undefined, "number")).toBe(0);
+  });
+});
 });

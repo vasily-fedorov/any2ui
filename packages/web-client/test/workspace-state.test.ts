@@ -150,6 +150,28 @@ describe("surface reducer", () => {
     );
   });
 
+  test("dismissing the newest notice also silences an older one the session still holds", () => {
+    const first: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "turn 1: no answer" },
+    };
+    const second: ServerDataPart = {
+      type: "data-notice",
+      id: "notice",
+      data: { kind: "error", message: "turn 2: showing the data read so far" },
+    };
+    // A session can hold both texts (a failing turn with and without a layout), and
+    // the user only ever sees the newer one. Recording just that key let the replay
+    // resurrect the older banner for good.
+    let state = workspaceReducer(apply([first]), { type: "part", part: second });
+    state = workspaceReducer(state, { type: "dismiss-notice" });
+    state = workspaceReducer(state, { type: "part", part: first, replay: true });
+    expect(state.notice).toBeNull();
+    state = workspaceReducer(state, { type: "part", part: second, replay: true });
+    expect(state.notice).toBeNull();
+  });
+
   test("a different notice still shows after another was dismissed", () => {
     const first: ServerDataPart = {
       type: "data-notice",
