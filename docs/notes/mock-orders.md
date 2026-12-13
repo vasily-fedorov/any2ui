@@ -100,8 +100,8 @@ unknown id is 404 even without `If-Match`.
 | otherwise | 201 | the refund, `ETag` header of the marked order |
 
 The status gate short-circuits and reports only itself. After it, the remaining
-field failures accumulate in the order `amount`, `currency`, `customer_id`, each
-as one entry. `amount === total` is allowed.
+field failures accumulate in the order `orderId` (already refunded), `amount`,
+`currency`, `customer_id`, each as one entry. `amount === total` is allowed.
 
 The created refund's `currency` is always the order's currency. The request may
 echo it back, but it can never change it.
@@ -124,7 +124,7 @@ Exactly 12 orders: 5 `delivered` (one of them already refunded), 3 `shipped`,
 | `o-delivered` | delivered | 1200 | USD | `c-1001` | `null` |
 | `o-delivered-2` | delivered | 1000 | EUR | `c-1002` | `null` |
 | `o-delivered-3` | delivered | 200 | GBP | `c-1003` | `null` |
-| `o-delivered-4` | delivered | 650 | USD | `c-1004` | `null` |
+| `o-42` | delivered | 650 | USD | `c-1004` | `null` |
 | `o-refunded` | delivered | 300 | USD | `c-1005` | `r-1` |
 | `o-shipped` | shipped | 400 | USD | `c-1006` | `null` |
 | `o-shipped-2` | shipped | 250 | EUR | `c-1007` | `null` |
@@ -136,6 +136,10 @@ Exactly 12 orders: 5 `delivered` (one of them already refunded), 3 `shipped`,
 
 Seeded refunds: one, `r-1` for `o-refunded`, amount 120, currency USD. Refund ids
 come from a counter, so the first created refund is `r-2`.
+
+`o-42` is deliberately named that way: design spec §13.2's orders acceptance
+flow starts with "find order 42", and its 650 total keeps that flow's 500 refund
+inside the limit while a larger amount still trips the total rule.
 
 `o-delivered-2` is the EUR order to use when checking that a refund's currency
 comes from the order rather than from the request.

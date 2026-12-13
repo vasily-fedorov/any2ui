@@ -107,15 +107,17 @@ export function seedOrders(): Order[] {
       refund_id: null,
     },
     {
-      id: "o-delivered-4",
-      number: "ORD-1004",
+      // Named `o-42` on purpose: design spec §13.2's acceptance scenario asks for
+      // "order 42", and its 650 total keeps that scenario's 500 refund valid.
+      id: "o-42",
+      number: "ORD-1042",
       status: "delivered",
       total: 650,
       currency: "USD",
       customer_id: "c-1004",
       line_items: [{ sku: "SKU-4001", title: "Ergonomic mouse", qty: 1, price: 650 }],
       created_at: "2026-11-07T16:20:00Z",
-      etag: orderEtag("o-delivered-4", 1),
+      etag: orderEtag("o-42", 1),
       refund_id: null,
     },
     {

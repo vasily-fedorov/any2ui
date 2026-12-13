@@ -38,7 +38,7 @@ describe("GET /orders", () => {
       "o-delivered",
       "o-delivered-2",
       "o-delivered-3",
-      "o-delivered-4",
+      "o-42",
       "o-refunded",
       "o-shipped",
       "o-shipped-2",
