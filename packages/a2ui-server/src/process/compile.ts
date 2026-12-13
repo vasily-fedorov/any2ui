@@ -12,7 +12,7 @@ import { assertPredicateShape } from "./progress";
  * would pay a model round trip to display a rail.
  */
 
-export const COMPILE_PROMPT_VERSION = "process-compile/v2";
+export const COMPILE_PROMPT_VERSION = "process-compile/v3";
 
 /** One operation the compiler may name, from the classified profile. */
 export interface CompileOperation {
@@ -61,7 +61,7 @@ export const COMPILE_SYSTEM_PROMPT = [
   "   later one MUST carry a resultPredicate that tells it apart.",
   "8. A step that only makes sense after another step must come after it in the",
   "   list, and must not be satisfiable by the earlier step's call.",
-  "7. Answer with one JSON object matching the ProcessSpec shape and nothing else:",
+  "9. Answer with one JSON object matching the ProcessSpec shape and nothing else:",
   '   {"id","title","steps":[{"title","doneWhen":{"operationId","resultPredicate"?}}],',
   '    "rules":[],"toolAffinity":[],"warnings":[]}',
   "",
@@ -304,18 +304,27 @@ export async function compileProcess(input: CompileInput): Promise<ProcessSpec> 
     // rail would tick "refresh the table after creating" before anything was
     // created. Dropping it is the honest outcome, and the warning names the prose
     // the author has to clarify.
-    const claimedOperations = new Set<string>();
+    const claimed = new Map<string, number>();
     for (const [index, entry] of rawSteps(object["steps"]).entries()) {
       const step = validateStep(entry, index, allowed, warnings);
       if (step === undefined) continue;
-      if (claimedOperations.has(step.doneWhen.operationId) && step.doneWhen.resultPredicate === undefined) {
+      const operationId = step.doneWhen.operationId;
+      const claimedAt = claimed.get(operationId);
+      // A plain repeat of an operation separated from its first use by a *different*
+      // operation is the "refresh the list after the write" shape: its call can only
+      // arrive after the write, so the earlier step's call would tick it early.
+      // Two adjacent plain steps on one read are two deliberate checkpoints
+      // (progress.test.ts pins that), and markProgress advances them one per call.
+      const separated = claimedAt !== undefined && claimedAt < steps.length - 1;
+      if (separated && step.doneWhen.resultPredicate === undefined) {
         warnings.push(
-          `step ${index + 1} ("${step.title}") repeats operation "${step.doneWhen.operationId}" ` +
-            "without a resultPredicate, so the earlier step's call would complete it; dropped",
+          `step ${index + 1} ("${step.title}") repeats operation "${operationId}" without a ` +
+            "resultPredicate after another operation, so its call cannot be told apart from a " +
+            "refresh; dropped",
         );
         continue;
       }
-      claimedOperations.add(step.doneWhen.operationId);
+      claimed.set(operationId, steps.length);
       steps.push(step);
     }
     if (steps.length === 0 && !warnings.some((warning) => warning.includes("step"))) {

@@ -122,7 +122,7 @@ describe("prompt", () => {
   });
 
   test("версия промпта вынесена константой", () => {
-    expect(COMPILE_PROMPT_VERSION).toBe("process-compile/v2");
+    expect(COMPILE_PROMPT_VERSION).toBe("process-compile/v3");
   });
 });
 
@@ -310,4 +310,72 @@ describe("cache", () => {
 
     expect(fake.calls).toHaveLength(1);
   });
+
+describe("compileProcess: a refresh step cannot tick before its cause", () => {
+  test("a plain repeat separated from its first use by another operation is dropped with a warning", async () => {
+    const fake = fakeComplete(
+      refundAnswer({
+        steps: [
+          { title: "Найти заказ", doneWhen: { operationId: "GetOrder" } },
+          {
+            title: "Оформить возврат",
+            doneWhen: { operationId: "CreateRefund", resultPredicate: "result.status === 'created'" },
+          },
+          // The refresh-after-write shape: its call arrives after the write, so a
+          // plain step here would tick on the earlier GetOrder call instead.
+          { title: "Обновить карточку заказа", doneWhen: { operationId: "GetOrder" } },
+        ],
+      }),
+    );
+
+    const spec = await compileProcess(input(fake));
+
+    expect(spec.steps.map((step) => step.doneWhen.operationId)).toEqual(["GetOrder", "CreateRefund"]);
+    expect(spec.warnings.join(" ")).toContain("repeats operation \"GetOrder\"");
+  });
+
+  test("two adjacent plain steps on one read are two legitimate checkpoints", async () => {
+    const fake = fakeComplete(
+      refundAnswer({
+        steps: [
+          { title: "Показать доступные заказы", doneWhen: { operationId: "ListOrders" } },
+          { title: "Показать ещё страницу", doneWhen: { operationId: "ListOrders" } },
+        ],
+      }),
+    );
+
+    const spec = await compileProcess(input(fake));
+
+    expect(spec.steps).toHaveLength(2);
+    expect(spec.warnings.join(" ")).not.toContain("repeats operation");
+  });
+
+  test("a repeat that carries a predicate is kept: it can be told apart from the earlier call", async () => {
+    const fake = fakeComplete(
+      refundAnswer({
+        steps: [
+          { title: "Найти заказ", doneWhen: { operationId: "GetOrder" } },
+          {
+            title: "Проверить, что заказ доставлен",
+            doneWhen: { operationId: "GetOrder", resultPredicate: "result.status === 'delivered'" },
+          },
+        ],
+      }),
+    );
+
+    const spec = await compileProcess(input(fake));
+
+    expect(spec.steps).toHaveLength(2);
+    expect(spec.steps[1]?.doneWhen.resultPredicate).toBe("result.status === 'delivered'");
+  });
+
+  test("the prompt numbers its rules without gaps", async () => {
+    const fake = fakeComplete(refundAnswer());
+    await compileProcess(input(fake));
+
+    const system = fake.calls[0]!.system;
+    const numbers = [...system.matchAll(/^(\d+)\. /gm)].map((match) => Number(match[1]));
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+});
 });
