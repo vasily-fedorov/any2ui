@@ -39,6 +39,18 @@
         "typescript": "5.7.2",
       },
     },
+    "packages/mock-orders": {
+      "name": "@a2ui/mock-orders",
+      "version": "0.0.0",
+      "dependencies": {
+        "hono": "5.0.2",
+      },
+      "devDependencies": {
+        "@a2ui/shared-protocol": "workspace:*",
+        "bun-types": "1.3.14",
+        "typescript": "5.7.2",
+      },
+    },
     "packages/shared-protocol": {
       "name": "@a2ui/shared-protocol",
       "version": "0.0.0",
@@ -56,6 +68,8 @@
     "@a2ui/a2ui-server": ["@a2ui/a2ui-server@workspace:packages/a2ui-server"],
 
     "@a2ui/api-profiler": ["@a2ui/api-profiler@workspace:packages/api-profiler"],
+
+    "@a2ui/mock-orders": ["@a2ui/mock-orders@workspace:packages/mock-orders"],
 
     "@a2ui/shared-protocol": ["@a2ui/shared-protocol@workspace:packages/shared-protocol"],
 
