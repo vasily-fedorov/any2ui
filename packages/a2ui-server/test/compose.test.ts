@@ -593,6 +593,59 @@ describe("composeProposal: a read result ref can supply the record's own id", ()
     expect(result.proposal.body).toEqual({ orderId: "o-42", amount: 10 });
   });
 
+  test("a nested read ref lends its own id to its own resource, not the parent's", () => {
+    const s = session();
+    const getNote = op({
+      id: "GetNote",
+      method: "GET",
+      path: "/orders/{orderId}/notes/{noteId}",
+      effect: "read",
+      parameters: [
+        { name: "orderId", in: "path", required: true, schema: { type: "string" } },
+        { name: "noteId", in: "path", required: true, schema: { type: "string" } },
+      ],
+    });
+    const read = putResult(s, {
+      operationId: "GetNote",
+      params: { orderId: "o-42", noteId: "n-7" },
+      data: { id: "n-7", body: "hello" },
+    });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { orderId: read.key }, overrides: { amount: 1 } },
+      operations: [...OPERATIONS, getNote],
+      now: () => NOW,
+    });
+
+    // The resource of `/orders/{orderId}/notes/{noteId}` is a note, so a note id
+    // must never be offered as an `orderId`: taking the first path segment would
+    // fabricate exactly the value Important 3 exists to refuse.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("orderId");
+  });
+
+  test("a from name that is neither a body property nor a parameter is refused at compose time", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+
+    const result = composeProposal({
+      session: s,
+      op: UPDATE_ORDER,
+      args: { from: { id: read.key, etag: read.key }, overrides: { status: "delivered" } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    // The order payload carries `etag`, so the old code happily put it into
+    // `params` and died at execute as an "unknown parameter" 502.
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("etag");
+  });
+
   test("a different <field>Id is still refused, naming the entity's real fields", () => {
     const s = session();
     const read = readEntity(s, { ...ORDER });

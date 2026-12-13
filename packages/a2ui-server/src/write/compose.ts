@@ -161,6 +161,11 @@ function headerParameters(op: OperationDescriptor) {
   return op.parameters.filter((parameter) => parameter.in === "header");
 }
 
+function isComposableName(op: OperationDescriptor, name: string): boolean {
+  if (isRecord(op.bodySchema?.properties) && op.bodySchema?.properties[name] !== undefined) return true;
+  return op.parameters.some((parameter) => parameter.name === name && parameter.in !== "header");
+}
+
 /**
  * Headers are server-owned: `proposal.headers` is the single source of truth. A
  * caller-supplied `If-Match` would replace the dataset's ETag and make the
@@ -284,8 +289,11 @@ function resourceTypeOf(
   const operationId = resultMatch[1];
   const read = operations.find((candidate) => candidate.id === operationId);
   if (read === undefined) return undefined;
-  const segment = firstSegment(read.path);
-  return segment.length === 0 ? undefined : singularOrType(segment);
+  // The last literal segment, not the first: `/orders/{id}/notes/{noteId}`
+  // returns a note, so its id must never be offered as an `orderId`.
+  const segments = read.path.split("/").filter((segment) => segment.length > 0 && !segment.startsWith("{"));
+  const last = segments[segments.length - 1];
+  return last === undefined ? undefined : singularOrType(last);
 }
 
 function resolveEntityField(
@@ -343,6 +351,14 @@ function resolveRefs(
       return {
         ok: false,
         error: `dataset entity "${key}" has no field "${target}"; its fields: ${names(sortedKeys(entry.data))}`,
+      };
+    }
+    if (!isComposableName(op, target)) {
+      return {
+        ok: false,
+        error:
+          `"${target}" is neither a body property nor a parameter of ${op.id}; ` +
+          `parameters: ${names(op.parameters.map((parameter) => parameter.name).sort())}`,
       };
     }
     values[target] = value;

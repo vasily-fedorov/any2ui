@@ -148,6 +148,13 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
       message: "this proposal has already been executed and undone; compose a new one",
     };
   }
+  if (proposal.inflight === true) {
+    return {
+      ok: false,
+      kind: "conflict",
+      message: "this proposal is already being executed; wait for that request to finish",
+    };
+  }
 
   if (now() > Date.parse(proposal.expiresAt)) {
     return { ok: false, kind: "conflict", message: "this proposal expired; ask again" };
@@ -195,6 +202,9 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
     };
   }
 
+  // The claim must be taken before the await: a check-then-await-then-record
+  // guard lets two overlapping callers both pass.
+  proposal.inflight = true;
   let response: TargetResponse;
   try {
     response = await targetRequest(
@@ -205,8 +215,12 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
       input.signalFactory,
     );
   } catch (error) {
+    // Nothing was written, so the proposal stays retryable: a stale claim would
+    // turn a transient transport error into a dead proposal.
+    delete proposal.inflight;
     return { ok: false, kind: "error", message: (error as Error).message };
   }
+  delete proposal.inflight;
 
   if (isSuccess(response.status)) {
     const etag = response.headers["etag"];
@@ -323,6 +337,13 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
   const proposal = findProposal(session, proposalId);
   if (proposal === undefined) return { ok: false, message: `unknown proposal ${proposalId}` };
 
+  if (proposal.inflight === true) {
+    return {
+      ok: false,
+      message: "this proposal is already being executed or undone; wait for that request to finish",
+    };
+  }
+
   if (proposal.execution === undefined) {
     return {
       ok: false,
@@ -362,6 +383,8 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
   const executionEtag = proposal.execution.etag;
   if (executionEtag !== undefined) headers["If-Match"] = executionEtag;
 
+  // Same claim as execute: a double undo must not send two compensations.
+  proposal.inflight = true;
   let response: TargetResponse;
   try {
     response = await targetRequest(
@@ -376,8 +399,10 @@ export async function undoProposal(input: UndoInput): Promise<UndoResult> {
       input.signalFactory,
     );
   } catch (error) {
+    delete proposal.inflight;
     return { ok: false, message: (error as Error).message };
   }
+  delete proposal.inflight;
 
   if (!isSuccess(response.status)) {
     return {

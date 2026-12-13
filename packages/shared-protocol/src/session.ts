@@ -41,6 +41,12 @@ export interface Proposal {
   execution?: { at: string; result: unknown; etag?: string };
   /** Written by a successful undo, which clears `execution`: a spent proposal stays spent. */
   undoneAt?: string;
+  /**
+   * Claimed before the target call and cleared when it settles: `execution` is
+   * written only after the response, so without this a double-click would pass
+   * the single-use check twice and write twice.
+   */
+  inflight?: boolean;
 }
 
 /** Health of the connected target, shared by session state and stream parts. */

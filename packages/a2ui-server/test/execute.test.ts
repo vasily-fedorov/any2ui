@@ -775,6 +775,124 @@ describe("executeProposal: a proposal is single-use", () => {
     expect(calls).toHaveLength(1);
   });
 
+  test("two overlapping executes write once: the second is refused while the first is in flight", async () => {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "delivered" }, 200, { etag: '"o-42-v2"' }),
+    );
+
+    // Both calls are started before either is awaited: the first runs to its
+    // `await` inside `targetRequest` with the proposal already claimed, so the
+    // second must be refused without issuing a request of its own. A guard that
+    // only reads `execution` (written after the await) would let both write —
+    // which is exactly the double-click on a confirm card.
+    const first = executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    const second = executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1,
+    });
+
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(secondResult.ok).toBe(false);
+    if (secondResult.ok) return;
+    expect(secondResult.kind).toBe("conflict");
+    expect(secondResult.message).toContain("already being executed");
+    expect(calls).toHaveLength(1);
+    expect(firstResult.ok).toBe(true);
+
+    // A spent claim must not wedge the proposal: the execution is recorded and
+    // the claim is cleared.
+    expect(proposal.execution).toBeDefined();
+    expect(proposal.inflight).toBeUndefined();
+  });
+
+  test("two overlapping undos send one compensation, not two", async () => {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch, calls } = fakeFetch(() =>
+      jsonResponse({ ...ORDER, status: "shipped" }, 200, { etag: '"o-42-v3"' }),
+    );
+    await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    const afterExecute = calls.length;
+
+    const first = undoProposal({
+      session: s,
+      proposalId: proposal.id,
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    const second = undoProposal({
+      session: s,
+      proposalId: proposal.id,
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1_000,
+    });
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult.ok).toBe(true);
+    expect(secondResult.ok).toBe(false);
+    expect(calls.length - afterExecute).toBe(1);
+  });
+
+  test("a failed execute clears the claim so the user can retry", async () => {
+    const s = session();
+    const proposal = patchProposal(s);
+    const { fetch } = fakeFetch(() => jsonResponse({ error: "boom" }, 500));
+
+    const first = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(first.ok).toBe(false);
+    expect(proposal.inflight).toBeUndefined();
+
+    const retry = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {},
+      cfg: CFG,
+      operations: [UPDATE_ORDER],
+      fetchImpl: fetch,
+      now: () => NOW + 1,
+    });
+    // Retry reached the target again rather than being refused as "in progress".
+    expect(retry.ok).toBe(false);
+    if (retry.ok) return;
+    expect(retry.kind).toBe("error");
+  });
+
   test("the executed request carries the dataset's etag, never a caller's", async () => {
     const s = session();
     const proposal = patchProposal(s);
