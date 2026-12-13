@@ -572,6 +572,67 @@ function readEntity(s: ReturnType<typeof session>, data: Record<string, unknown>
   });
 }
 
+describe("composeProposal: a read result ref can supply the record's own id", () => {
+  test("orderId resolves from a result:GetOrder ref, which is the ref a turn actually produces", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { orderId: read.key }, overrides: { amount: 10 } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // `entity:*` is not the only reachable shape: the orchestrator stores every
+    // read as `result:<operationId>:<hash>`, so the documented `orderId` mapping
+    // has to work from a read's own key or the write path is unreachable.
+    expect(result.proposal.body).toEqual({ orderId: "o-42", amount: 10 });
+  });
+
+  test("a different <field>Id is still refused, naming the entity's real fields", () => {
+    const s = session();
+    const read = readEntity(s, { ...ORDER });
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { customerId: read.key }, overrides: { orderId: "o-42", amount: 10 } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("customerId");
+    expect(result.error).toContain("customer_id");
+  });
+
+  test("an entity ref whose id segment disagrees with the record is refused", () => {
+    const s = session();
+    putEntity(s, { type: "order", id: "o-42", data: { ...ORDER } });
+    // Rename the key so its id segment no longer matches the record's own id.
+    const entry = s.datasets.get("entity:order:o-42");
+    if (entry !== undefined) {
+      s.datasets.delete("entity:order:o-42");
+      s.datasets.set("entity:order:o-999", entry);
+    }
+
+    const result = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: { from: { orderId: "entity:order:o-999" }, overrides: { amount: 10 } },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+
+    expect(result.ok).toBe(false);
+  });
+});
+
 describe("composeProposal: header parameters are server-owned in every argument", () => {
   test("args.params cannot forge If-Match", () => {
     const s = session();

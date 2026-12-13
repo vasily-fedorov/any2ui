@@ -255,33 +255,56 @@ interface Resolution {
 /**
  * The value `from` intends for one body or parameter name.
  *
- * The exact property wins when the entity has it. Otherwise an `entity:<type>:<id>`
- * ref yields that entity's own identifier for the name the identifier is called:
- * `id`, or `<type>Id` (the design's example maps `orderId` to `entity:order:42`,
- * and an order object has `id`, not `orderId`). The ref's id segment must equal the
- * entity's `id`, so a renamed or copied dataset cannot lend another record's
- * identifier. Nothing else is guessed: a name like `customerId` is a different
- * field, and inventing it would send a request the human never saw.
+ * The exact property wins when the entity has it. Otherwise the record's own
+ * `id` answers the name that identifier is called: `id`, or `<type>Id` — the
+ * design's example maps `orderId` to an order ref, and an order object has `id`,
+ * not `orderId`.
+ *
+ * The type comes from the ref itself: `entity:<type>:<id>` states it, and a
+ * `result:<operationId>:<hash>` ref gets it from that read's path (`GetOrder` on
+ * `/orders/{id}` is an order). Both shapes matter: the orchestrator stores every
+ * read as a `result:` key, so requiring an `entity:` ref would leave the
+ * documented call unreachable from a chat turn. An `entity:` ref additionally
+ * has to name the record's own id, so a copied dataset cannot lend another
+ * record's identifier. Nothing else is guessed: a name like `customerId` is a
+ * different field, and inventing it would send a request the human never saw.
  */
 function singularOrType(type: string): string {
   return type.endsWith("s") && !type.endsWith("ss") ? type.slice(0, -1) : type;
+}
+
+function resourceTypeOf(
+  refKey: string,
+  operations: readonly OperationDescriptor[],
+): string | undefined {
+  const entityMatch = /^entity:([^:]+):.+$/.exec(refKey);
+  if (entityMatch !== null) return singularOrType(entityMatch[1] ?? "");
+  const resultMatch = /^result:([^:]+):/.exec(refKey);
+  if (resultMatch === null) return undefined;
+  const operationId = resultMatch[1];
+  const read = operations.find((candidate) => candidate.id === operationId);
+  if (read === undefined) return undefined;
+  const segment = firstSegment(read.path);
+  return segment.length === 0 ? undefined : singularOrType(segment);
 }
 
 function resolveEntityField(
   data: Record<string, unknown>,
   name: string,
   refKey: string,
+  operations: readonly OperationDescriptor[],
 ): unknown {
   const exact = data[name];
   if (exact !== undefined) return exact;
 
-  const match = /^entity:([^:]+):(.+)$/.exec(refKey);
-  if (match === null) return undefined;
-  const type = match[1] ?? "";
-  const refId = match[2];
+  const type = resourceTypeOf(refKey, operations);
   const ownId = data["id"];
-  if (ownId === undefined || String(ownId) !== refId) return undefined;
-  if (name === "id" || name === `${singularOrType(type)}Id`) return ownId;
+  if (type === undefined || ownId === undefined) return undefined;
+
+  const entityMatch = /^entity:[^:]+:(.+)$/.exec(refKey);
+  if (entityMatch !== null && String(ownId) !== (entityMatch[1] ?? "")) return undefined;
+
+  if (name === "id" || name === `${type}Id`) return ownId;
   return undefined;
 }
 
@@ -289,6 +312,7 @@ function resolveRefs(
   session: SessionState,
   op: OperationDescriptor,
   from: Record<string, string>,
+  operations: readonly OperationDescriptor[],
 ): { ok: true; resolved: Resolution } | { ok: false; error: string } {
   const values: Record<string, unknown> = {};
   let entity: Resolution["entity"];
@@ -314,7 +338,7 @@ function resolveRefs(
           "not one entity; compose reads fields from a single object",
       };
     }
-    const value = resolveEntityField(entry.data, target, key);
+    const value = resolveEntityField(entry.data, target, key, operations);
     if (value === undefined) {
       return {
         ok: false,
@@ -532,7 +556,7 @@ export function composeProposal(input: ComposeInput): ComposeResult {
     }
   }
 
-  const resolved = resolveRefs(session, op, from);
+  const resolved = resolveRefs(session, op, from, operations);
   if (!resolved.ok) return resolved;
 
   const body: Record<string, unknown> = {};
