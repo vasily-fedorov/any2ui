@@ -516,6 +516,109 @@ describe("schema error wording", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Fix round 2: the protocol-key suppression belongs to the component envelope
+// only, and a union keeps the specific diagnostics its branches agreed on.
+// ---------------------------------------------------------------------------
+
+describe("protocol keys are envelope-only", () => {
+  test("a stray id in a tab entry is rejected", () => {
+    const r = validateLayout([
+      { id: "root", component: "Tabs", tabs: [{ title: "A", child: "t", id: "x" }] },
+      { id: "t", component: "Text", text: "hi" },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual(['components[0] (root): tabs[0]: unexpected property "id"']);
+  });
+
+  test("the same tab entry without the stray key passes", () => {
+    const r = validateLayout([
+      { id: "root", component: "Tabs", tabs: [{ title: "A", child: "t" }] },
+      { id: "t", component: "Text", text: "hi" },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("a stray id in a ChoicePicker option is rejected", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "ChoicePicker",
+        options: [{ label: "a", value: "a", id: 1 }],
+        value: ["a"],
+      },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual(['components[0] (root): options[0]: unexpected property "id"']);
+  });
+
+  test("a nested @checks is rejected too", () => {
+    const r = validateLayout([
+      { id: "root", component: "Tabs", tabs: [{ title: "A", child: "t", "@checks": [] }] },
+      { id: "t", component: "Text", text: "hi" },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual(['components[0] (root): tabs[0]: unexpected property "@checks"']);
+  });
+
+  test("protocol keys on the component itself are still accepted", () => {
+    for (const extra of [
+      { "@catalogId": "https://a2ui.local/catalogs/a2ui/v1/catalog.json" },
+      { "@metadata": { note: "kept" } },
+      { "@checks": [] },
+      { "@accessibility": { label: "Tabs" } },
+    ]) {
+      const r = validateLayout([
+        { id: "root", component: "Tabs", tabs: [{ title: "A", child: "t" }], ...extra },
+        { id: "t", component: "Text", text: "hi" },
+      ]);
+      expect(r).toEqual({ ok: true });
+    }
+  });
+});
+
+describe("union collapse keeps a specific diagnosis", () => {
+  test("a stray key inside a binding names the key and the shape", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "id", label: "ID" }],
+        rows: { "@path": "x", bogus: 1 },
+      },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): rows: unexpected property "bogus"',
+      'components[0] (root): rows: must be an array of objects or {"@path": "…"}',
+    ]);
+  });
+
+  test("a type mismatch still collapses to the shape line alone", () => {
+    const r = validateLayout([{ id: "root", component: "Text", text: 5 }]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): text: must be a string, a {"@path"} binding, or a ' +
+        '{"@call"} function call',
+    ]);
+  });
+
+  test("branch-specific required fields are not reported when the branches disagree", () => {
+    const r = validateLayout([{ id: "root", component: "Text", text: {} }]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): text: must be a string, a {"@path"} binding, or a ' +
+        '{"@call"} function call',
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The catalog itself.
 // ---------------------------------------------------------------------------
 

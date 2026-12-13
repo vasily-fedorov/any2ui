@@ -37,10 +37,16 @@ export type LayoutValidation = { ok: true } | { ok: false; errors: string[] };
 const MAX_ERRORS_PER_COMPONENT = 8;
 
 /**
- * Envelope keys the protocol defines on every component. They are legal whatever
- * the body says, so an `additionalProperties` complaint about one is always the
- * schema's, never the layout's — and telling the model to delete `id` would be
- * actively wrong.
+ * Envelope keys the protocol defines on every component. They are legal on the
+ * component object itself, so an `additionalProperties` complaint about one *at
+ * the root* is the schema's, never the layout's — and telling the model to
+ * delete `id` would be actively wrong.
+ *
+ * Only the root: sixteen objects inside the vendored schemas set
+ * `additionalProperties: false` (`Tabs.tabs` items, `ChoicePicker.options`
+ * items, `DataBinding`, `Action.event`, `@metadata`, …) and those mean what they
+ * say. A stray `id` in a tab entry is a typo the client would drop, so it must
+ * be reported like any other extra key.
  */
 const PROTOCOL_KEYS: ReadonlySet<string> = new Set([
   "id",
@@ -191,7 +197,9 @@ function describeAjvError(componentName: string, error: AjvLikeError): string | 
       return `${at}must be ${String(params["type"])}`;
     case "additionalProperties": {
       const property = String(params["additionalProperty"]);
-      if (PROTOCOL_KEYS.has(property)) return null;
+      // Envelope keys are legal only on the component object itself; at any
+      // deeper path the schema's `additionalProperties: false` is the rule.
+      if (error.instancePath === "" && PROTOCOL_KEYS.has(property)) return null;
       return `${at}unexpected property "${property}"`;
     }
     case "oneOf":
@@ -247,21 +255,41 @@ function schemaErrors(index: number, component: A2uiComponent): string[] {
   // accepted shapes, and branch complaints at the same instance path are
   // dropped. Errors *inside* a branch (e.g. `rows/@path: must be a string`) are
   // kept: they usually pinpoint the actual mistake.
+  //
+  // Two keywords at the union's own path survive the collapse. A branch that
+  // matched the shape but carried a stray key, or missed a field only that
+  // branch knows, is a specific diagnosis — `rows: unexpected property "bogus"`
+  // — and dropping it hides the one real mistake behind the shape summary. A
+  // branch `type` mismatch is not specific: `must be array` three times over is
+  // the branch-shape noise the collapse exists to remove.
+  //
+  // `required` survives only when every branch names the same missing field. If
+  // they disagree (`@path` here, `@call` there), each line names a field the
+  // model had no way to know it owed, so the shape summary is the honest report.
   const unionPaths = new Set(
     raw
       .filter((error) => error.keyword === "oneOf" || error.keyword === "anyOf")
       .map((error) => error.instancePath),
   );
 
+  const requiredAtUnion = new Map<string, Set<string>>();
+  for (const error of raw) {
+    if (error.keyword !== "required" || !unionPaths.has(error.instancePath)) continue;
+    const missing = requiredAtUnion.get(error.instancePath) ?? new Set<string>();
+    missing.add(String(error.params["missingProperty"]));
+    requiredAtUnion.set(error.instancePath, missing);
+  }
+
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const error of raw) {
-    if (
-      unionPaths.has(error.instancePath) &&
-      error.keyword !== "oneOf" &&
-      error.keyword !== "anyOf"
-    ) {
-      continue;
+    if (unionPaths.has(error.instancePath)) {
+      const keep =
+        error.keyword === "oneOf" ||
+        error.keyword === "anyOf" ||
+        error.keyword === "additionalProperties" ||
+        (error.keyword === "required" && (requiredAtUnion.get(error.instancePath)?.size ?? 0) === 1);
+      if (!keep) continue;
     }
     const described = describeAjvError(component.component, error);
     if (described === null) continue;
