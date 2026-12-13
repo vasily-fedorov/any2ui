@@ -1,7 +1,12 @@
 import type { A2uiComponent } from "@a2ui/shared-protocol";
 import type { ResultDigest } from "../dataset/types";
 import { catalog, catalogComponentNames, componentValidator } from "./catalog";
-import { ARRAY_ITEM, childSlotsFor, unionDescriptionAt } from "./schema-walk";
+import {
+  ARRAY_ITEM,
+  childSlotsFor,
+  unionDescriptionAt,
+  unionObjectBranchCountAt,
+} from "./schema-walk";
 
 /**
  * The gate every LLM-authored layout passes before it reaches the client
@@ -247,6 +252,10 @@ function schemaErrors(index: number, component: A2uiComponent): string[] {
   const valid = validate(component);
   if (valid) return [];
 
+  // `component` narrows to `never` past ajv's type guard, so the name comes
+  // from the validated body rather than the narrowed argument.
+  const body: Record<string, unknown> = component;
+  const componentName = String(body["component"]);
   const raw = validate.errors ?? [];
 
   // A failed `oneOf`/`anyOf` owns its branches: they are alternatives that were
@@ -256,40 +265,39 @@ function schemaErrors(index: number, component: A2uiComponent): string[] {
   // dropped. Errors *inside* a branch (e.g. `rows/@path: must be a string`) are
   // kept: they usually pinpoint the actual mistake.
   //
-  // Two keywords at the union's own path survive the collapse. A branch that
-  // matched the shape but carried a stray key, or missed a field only that
-  // branch knows, is a specific diagnosis — `rows: unexpected property "bogus"`
-  // — and dropping it hides the one real mistake behind the shape summary. A
-  // branch `type` mismatch is not specific: `must be array` three times over is
-  // the branch-shape noise the collapse exists to remove.
+  // Two keywords at the union's own path survive the collapse, and only when the
+  // union has exactly one object-shaped branch. Then the stray key or missing
+  // field is unambiguous — `DataTable.rows` is array | binding, the binding is
+  // the only object, so `rows: unexpected property "bogus"` is a real diagnosis
+  // — and the branch must have been the one the value carried, because there is
+  // no other object branch ajv could have complained about at this path.
   //
-  // `required` survives only when every branch names the same missing field. If
-  // they disagree (`@path` here, `@call` there), each line names a field the
-  // model had no way to know it owed, so the shape summary is the honest report.
+  // With two or more object branches ajv reports each failing branch's
+  // `required`/`additionalProperties` at the union's own path, and the lines
+  // name the branch the value did not choose: a valid `{event: {name: "go"}}`
+  // yields `missing required property "functionCall"` and `unexpected property
+  // "event"`. Both are dropped and the shape summary — always correct — stands
+  // alone. A branch `type` mismatch is never specific: `must be array` three
+  // times over is the branch-shape noise the collapse exists to remove.
   const unionPaths = new Set(
     raw
       .filter((error) => error.keyword === "oneOf" || error.keyword === "anyOf")
       .map((error) => error.instancePath),
   );
-
-  const requiredAtUnion = new Map<string, Set<string>>();
-  for (const error of raw) {
-    if (error.keyword !== "required" || !unionPaths.has(error.instancePath)) continue;
-    const missing = requiredAtUnion.get(error.instancePath) ?? new Set<string>();
-    missing.add(String(error.params["missingProperty"]));
-    requiredAtUnion.set(error.instancePath, missing);
+  const singleObjectBranch = new Set<string>();
+  for (const instancePath of unionPaths) {
+    const objectBranches = unionObjectBranchCountAt(componentName, instancePath);
+    if (objectBranches === 1) singleObjectBranch.add(instancePath);
   }
 
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const error of raw) {
     if (unionPaths.has(error.instancePath)) {
-      const keep =
-        error.keyword === "oneOf" ||
-        error.keyword === "anyOf" ||
-        error.keyword === "additionalProperties" ||
-        (error.keyword === "required" && (requiredAtUnion.get(error.instancePath)?.size ?? 0) === 1);
-      if (!keep) continue;
+      const specific =
+        singleObjectBranch.has(error.instancePath) &&
+        (error.keyword === "additionalProperties" || error.keyword === "required");
+      if (error.keyword !== "oneOf" && error.keyword !== "anyOf" && !specific) continue;
     }
     const described = describeAjvError(component.component, error);
     if (described === null) continue;

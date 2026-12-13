@@ -274,6 +274,46 @@ function unionAt(componentName: string, segments: readonly string[]): UnionBranc
   return found;
 }
 
+/**
+ * Whether a union branch is object-shaped: its `$ref`/`allOf`/`if`/`then`/
+ * `else` refinements declare `type: "object"`, or no `type` at all (an object
+ * schema may omit it and constrain keys only).
+ */
+function isObjectShaped(branch: UnionBranch): boolean {
+  let objectish = false;
+  let typed = false;
+  for (const { schema } of refinements({ schema: branch.schema, document: branch.document })) {
+    const type = schema["type"];
+    if (typeof type === "string") typed = true;
+    if (type === "object" || (Array.isArray(type) && type.includes("object"))) objectish = true;
+  }
+  return objectish || !typed;
+}
+
+/**
+ * How many object-shaped branches the union at a path has, or `null` when the
+ * path holds no union or the branches cannot be resolved.
+ *
+ * The layout validator keeps a union's own `additionalProperties`/`required`
+ * complaints only when this is exactly `1`: with one object branch the stray
+ * key (`bogus` in `{"@path": "x", "bogus": 1}`) and the missing field are
+ * unambiguous, but with two ajv reports both branches' complaints at the same
+ * instance path and the lines name the branch the value did not choose
+ * (`action: missing required property "functionCall"` for a valid `event`).
+ */
+export function unionObjectBranchCountAt(
+  componentName: string,
+  instancePath: string,
+): number | null {
+  const segments = instancePath
+    .split("/")
+    .slice(1)
+    .map(unescapePointerSegment);
+  const branches = unionAt(componentName, segments);
+  if (branches === null || branches.length === 0) return null;
+  return branches.filter(isObjectShaped).length;
+}
+
 /** Canonical shapes for the `$defs` entries whose generic form is unhelpful. */
 const DEF_SHAPES = new Map<string, string>([
   ["DataBinding", 'a {"@path"} binding'],

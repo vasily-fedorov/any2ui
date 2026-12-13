@@ -619,6 +619,95 @@ describe("union collapse keeps a specific diagnosis", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Fix round 3: a union keeps its own `required`/`additionalProperties` lines
+// only when it has a single object-shaped branch.
+// ---------------------------------------------------------------------------
+
+describe("union retention needs a single object branch", () => {
+  const button = (action: unknown): A2uiComponent[] => [
+    { id: "root", component: "Column", children: ["b"] },
+    { id: "b", component: "Button", child: "t", action },
+    { id: "t", component: "Text", text: "hi" },
+  ];
+  const icon = (name: unknown): A2uiComponent[] => [
+    { id: "root", component: "Column", children: ["i"] },
+    { id: "i", component: "Icon", name },
+  ];
+
+  test("a two-object-branch union keeps the in-branch error and the shape, not the other branch", () => {
+    const r = validateLayout(button({ event: { name: 5 } }));
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      "components[1] (b): action.event.name: must be string",
+      'components[1] (b): action: must be {"event": {"name": "…"}} or {"functionCall": …}',
+    ]);
+  });
+
+  test("a valid event action passes", () => {
+    expect(validateLayout(button({ event: { name: "go" } }))).toEqual({ ok: true });
+  });
+
+  test("a stray key on a two-object-branch union is dropped, leaving the shape", () => {
+    const r = validateLayout(button({ event: { name: "go" }, bogus: 1 }));
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[1] (b): action: must be {"event": {"name": "…"}} or {"functionCall": …}',
+    ]);
+  });
+
+  test("a stray key on Icon.name is dropped, leaving the shape", () => {
+    const r = validateLayout(icon({ svgPath: "M0 0", id: 1 }));
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.length).toBe(1);
+    expect(r.errors[0]).toContain("name: must be one of accountCircle");
+    expect(r.errors[0]).toContain('{"@path"} binding');
+  });
+
+  test("the single object branch's stray key and the numeric text still collapse as before", () => {
+    const rows = validateLayout([
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "id", label: "ID" }],
+        rows: { "@path": "x", bogus: 1 },
+      },
+    ]);
+    expect(rows.ok).toBe(false);
+    if (rows.ok) throw new Error("expected failure");
+    expect(rows.errors).toEqual([
+      'components[0] (root): rows: unexpected property "bogus"',
+      'components[0] (root): rows: must be an array of objects or {"@path": "…"}',
+    ]);
+
+    const text = validateLayout([{ id: "root", component: "Text", text: 5 }]);
+    expect(text.ok).toBe(false);
+    if (text.ok) throw new Error("expected failure");
+    expect(text.errors.length).toBe(1);
+  });
+
+  test("valid layouts of the touched components still pass", () => {
+    expect(validateLayout(button({ functionCall: { "@call": "openUrl", args: { url: "https://x.test" } } }))).toEqual({
+      ok: true,
+    });
+    expect(validateLayout(icon({ svgPath: "M0 0" }))).toEqual({ ok: true });
+    expect(
+      validateLayout([
+        { id: "root", component: "DataTable", columns: [{ key: "id", label: "ID" }], rows: [{ id: 1 }] },
+      ]),
+    ).toEqual({ ok: true });
+    expect(
+      validateLayout([
+        { id: "root", component: "Tabs", tabs: [{ title: "A", child: "t" }] },
+        { id: "t", component: "Text", text: "hi" },
+      ]),
+    ).toEqual({ ok: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The catalog itself.
 // ---------------------------------------------------------------------------
 
