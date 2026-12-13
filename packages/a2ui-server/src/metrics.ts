@@ -8,7 +8,9 @@ import { workspaceRoot } from "./config";
  * `renderMode` carries `"text"` in addition to the plan's three values: a turn
  * where the model answered in prose and rendered no surface is a real outcome,
  * and labelling it `"fallback"` would make an empty result indistinguishable
- * from a failed render in the metrics.
+ * from a failed render in the metrics. It stays `"text"` for a provider failure
+ * too, because no render was attempted; `failed` is the field that says the turn
+ * itself did not complete, so the two failures stay distinguishable.
  */
 export type RenderMode = "layout" | "view" | "fallback" | "text";
 
@@ -34,6 +36,12 @@ export interface TurnMetric {
   renderMode: RenderMode;
   validationRetries: number;
   fallback: boolean;
+  /**
+   * The turn ended on a provider error. `renderMode` describes the surface this
+   * turn *did* render (usually `"text"`), never the failure, so a reader that
+   * only looks at `renderMode` cannot mistake a dead provider for a quiet turn.
+   */
+  failed: boolean;
 }
 
 /** `var/metrics.jsonl` under the workspace root (`var/` is gitignored). */

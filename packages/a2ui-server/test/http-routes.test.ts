@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import type { ApiProfile } from "@a2ui/shared-protocol";
+import { sha256Hex } from "@a2ui/shared-protocol/openapi";
 import type { TargetConfig } from "../src/config";
 import { actionOf, actionToTurn, createServer, toUiChunks } from "../src/server";
+import { metricsPath } from "../src/metrics";
+import { stableStringify } from "../src/prompt/serialize";
 import type { ServerDeps, TargetBundle } from "../src/server";
 import type { LlmEvent, LlmRequest, LlmStream } from "../src/orchestrator/chat";
 import { RENDER_LAYOUT_TOOL } from "../src/orchestrator/chat";
@@ -51,16 +55,7 @@ const BUNDLE: TargetBundle = {
 
 const USAGE = { promptTokens: 100, completionTokens: 10, cacheHitTokens: 80 };
 
-const LAYOUT = {
-  components: [
-    {
-      id: "root",
-      component: "DataTable",
-      columns: [{ key: "id", label: "ID" }],
-      rows: { "@path": "/datasets/result:GetPets:abc/rows" },
-    },
-  ],
-};
+const LAYOUT = layoutFor({ status: "available" });
 
 /** A stream that answers each step with a fixed script and records requests. */
 function llmWithSteps(steps: readonly (readonly LlmEvent[])[]): {
@@ -109,14 +104,57 @@ function petFetch(): FetchLike {
   };
 }
 
+/**
+ * The dataset key `putResult` will produce for these params.
+ *
+ * Binding a layout to the real key is what a sane client does, and it is the
+ * only way to exercise the dangling-`@path` check's positive case: a fixture
+ * with an invented key would be rejected now.
+ */
+function datasetKey(params: Record<string, unknown> = {}): string {
+  return `result:GetPets:${sha256Hex(stableStringify(params)).slice(0, 8)}`;
+}
+
+function layoutFor(params: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    components: [
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "id", label: "ID" }],
+        rows: { "@path": `/datasets/${datasetKey(params)}/rows` },
+      },
+    ],
+  };
+}
+
 function deps(overrides: Partial<ServerDeps> = {}): ServerDeps {
   return {
     target: () => BUNDLE,
     fetchImpl: petFetch(),
     now: () => 0,
     defaultTargetId: "petstore",
+    metricSink: () => {},
     ...overrides,
   };
+}
+
+/** A deferred the streaming test releases once it has observed the first chunk. */
+function deferred(): { promise: Promise<void>; release: () => void } {
+  let release: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_resolve, reject) => {
+      setTimeout(() => reject(new Error(`timed out after ${ms}ms waiting for ${what}`)), ms);
+    }),
+  ]);
 }
 
 /** The UI chunks an SSE body carries, read back through the same protocol. */
@@ -188,26 +226,150 @@ describe("POST /api/chat", () => {
     const missing = await unknownTarget.request("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "s1", targetId: "nope", messages: [userMessage("hi")] }),
+      body: JSON.stringify({ sessionId: "s1", messages: [userMessage("hi")] }),
     });
     expect(missing.status).toBe(404);
+  });
+
+  describe("malformed bodies are 400, never 500", () => {
+    const cases: readonly { name: string; body: string; message: string }[] = [
+      {
+        name: "a null body",
+        body: "null",
+        message: "body must be a JSON object",
+      },
+      {
+        name: "parts that are not an array",
+        body: JSON.stringify({ sessionId: "s1", messages: [{ role: "user", parts: "hi" }] }),
+        message: "messages[0].parts must be an array when present",
+      },
+      {
+        name: "a numeric message",
+        body: JSON.stringify({ sessionId: "s1", messages: [42] }),
+        message: "messages[0] must be an object",
+      },
+      {
+        name: "a message with an unknown role",
+        body: JSON.stringify({ sessionId: "s1", messages: [{ role: "system", parts: [] }] }),
+        message: 'messages[0].role must be "user" or "assistant"',
+      },
+      {
+        name: "a non-string text part",
+        body: JSON.stringify({
+          sessionId: "s1",
+          messages: [{ role: "user", parts: [{ type: "text", text: 7 }] }],
+        }),
+        message: "messages[0].parts[0].text must be a string",
+      },
+    ];
+
+    for (const testCase of cases) {
+      test(testCase.name, async () => {
+        const app = createServer(deps({ llm: () => llmWithSteps([]).llm }));
+        const res = await app.request("/api/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: testCase.body,
+        });
+        expect(res.status).toBe(400);
+        const body = (await res.json()) as Record<string, unknown>;
+        expect(String(body["error"])).toContain(testCase.message);
+      });
+    }
+
+    test("a message whose parts are absent runs the turn with no text", async () => {
+      const steps = llmWithSteps(readThenRender());
+      const app = createServer(deps({ llm: () => steps.llm }));
+      const res = await app.request("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: "s1", messages: [{ role: "user" }] }),
+      });
+      expect(res.status).toBe(200);
+      const chunks = await sseChunks(res);
+      expect(chunks.some((chunk) => chunk["type"] === "data-surface")).toBe(true);
+    });
+  });
+
+  test('body "targetId" is rejected: switching targets is not a chat concern', async () => {
+    const app = createServer(deps({ llm: () => llmWithSteps([]).llm }));
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", targetId: "petstore", messages: [] }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body["error"])).toContain("session-config endpoint");
   });
 
   test("метрика уходит в sink с реальными токенами", async () => {
     const metrics: string[] = [];
     const steps = llmWithSteps(readThenRender());
     const app = createServer(deps({ llm: () => steps.llm, metricSink: (line) => metrics.push(line) }));
-    await app.request("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
-    });
+    await sseChunks(
+      await app.request("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
+      }),
+    );
     expect(metrics).toHaveLength(1);
     const metric = JSON.parse(metrics[0]!) as Record<string, unknown>;
     expect(metric["promptTokens"]).toBe(200);
     expect(metric["cacheHitTokens"]).toBe(160);
     expect(metric["toolCalls"]).toEqual(["GetPets"]);
     expect(metric["model"]).toBe("render-model");
+    expect(metric["failed"]).toBe(false);
+  });
+
+  test("the injected sink is the only writer: var/metrics.jsonl is untouched", async () => {
+    const file = metricsPath();
+    const countBefore = existsSync(file)
+      ? readFileSync(file, "utf8").split("\n").filter((line) => line.length > 0).length
+      : 0;
+    const metrics: string[] = [];
+    const steps = llmWithSteps(readThenRender());
+    const app = createServer(deps({ llm: () => steps.llm, metricSink: (line) => metrics.push(line) }));
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "sink-only", messages: [userMessage("show pets")] }),
+    });
+    await sseChunks(res);
+    expect(metrics).toHaveLength(1);
+    expect(JSON.parse(metrics[0]!)["sessionId"]).toBe("sink-only");
+
+    const countAfter = existsSync(file)
+      ? readFileSync(file, "utf8").split("\n").filter((line) => line.length > 0).length
+      : 0;
+    expect(countAfter).toBe(countBefore);
+  });
+
+  test("a failing provider still answers 200 with a notice and one metric", async () => {
+    const metrics: string[] = [];
+    const throwing: LlmStream = {
+      async *stream(): AsyncGenerator<LlmEvent, void, void> {
+        yield { type: "text", text: "partial " };
+        throw new Error("gateway refused the connection");
+      },
+    };
+    const app = createServer(deps({ llm: () => throwing, metricSink: (line) => metrics.push(line) }));
+    const res = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
+    });
+    expect(res.status).toBe(200);
+    const chunks = await sseChunks(res);
+    const notice = chunks.find((chunk) => chunk["type"] === "data-notice");
+    expect(notice).toBeDefined();
+    expect(JSON.stringify(notice?.["data"])).toContain("gateway refused the connection");
+    expect(chunks.some((chunk) => chunk["type"] === "text-delta")).toBe(true);
+    expect(metrics).toHaveLength(1);
+    const metric = JSON.parse(metrics[0]!) as Record<string, unknown>;
+    expect(metric["failed"]).toBe(true);
+    expect(metric["renderMode"]).toBe("text");
   });
 });
 
@@ -286,11 +448,15 @@ describe("GET /api/session and /api/health", () => {
   test("session отдаёт health-часть и датасеты", async () => {
     const steps = llmWithSteps(readThenRender());
     const app = createServer(deps({ llm: () => steps.llm }));
-    await app.request("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
-    });
+    // The turn runs as the stream is read, so the body must be drained before
+    // the session is inspected for the dataset it stored.
+    await sseChunks(
+      await app.request("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
+      }),
+    );
 
     const res = await app.request("/api/session?sessionId=s1");
     expect(res.status).toBe(200);
@@ -336,10 +502,79 @@ describe("transport mapping", () => {
     expect(chunks.some((chunk) => chunk.type === "data-goals")).toBe(true);
   });
 
-  test("a turn with no text emits no text part", () => {
-    const chunks = toUiChunks([{ type: "text", text: "" }]);
-    expect(chunks.filter((chunk) => chunk.type === "text-start")).toHaveLength(1);
+  test("an empty text delta emits no text part at all", () => {
+    // An empty delta carries nothing; opening a part for it would make the
+    // client render an empty bubble.
+    expect(toUiChunks([{ type: "text", text: "" }])).toEqual([]);
     expect(toUiChunks([])).toEqual([]);
+  });
+});
+
+describe("live streaming", () => {
+  test("the first chunk reaches the client while the turn is still running", async () => {
+    // Step 1 blocks after its first delta until the test has read that delta off
+    // the wire; step 2 is only reachable after the release, so a response that
+    // waited for the whole turn could never deliver the delta first.
+    const gate = deferred();
+    let turnFinished = false;
+    let step = 0;
+    const llm: LlmStream = {
+      stream(): AsyncIterable<LlmEvent> {
+        step += 1;
+        if (step === 1) {
+          return (async function* (): AsyncGenerator<LlmEvent, void, void> {
+            yield { type: "text", text: "first-delta" };
+            await gate.promise;
+            yield { type: "tool-call", id: "c1", name: "GetPets", args: { params: { status: "available" } } };
+            yield { type: "finish", usage: USAGE };
+          })();
+        }
+        return (async function* (): AsyncGenerator<LlmEvent, void, void> {
+          yield { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: LAYOUT };
+          yield { type: "finish", usage: USAGE };
+          turnFinished = true;
+        })();
+      },
+    };
+
+    const app = createServer(deps({ llm: () => llm }));
+    const response = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", messages: [userMessage("show pets")] }),
+    });
+    expect(response.status).toBe(200);
+
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    const observed = deferred();
+    let seen = "";
+    let deltaBeforeRelease = false;
+
+    const pump = (async (): Promise<void> => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        seen += decoder.decode(value, { stream: true });
+        if (!deltaBeforeRelease && seen.includes("first-delta")) {
+          deltaBeforeRelease = true;
+          observed.release();
+        }
+      }
+    })();
+
+    await within(observed.promise, 5_000, "the first chunk before the turn completes");
+    expect(deltaBeforeRelease).toBe(true);
+    // Step 1 is still parked on the gate, so step 2 has not even been requested:
+    // the delta cannot have come from a response that waited for the turn.
+    expect(turnFinished).toBe(false);
+    expect(step).toBe(1);
+
+    gate.release();
+    await within(pump, 5_000, "the stream to finish");
+    expect(turnFinished).toBe(true);
+    expect(step).toBe(2);
+    expect(seen).toContain("data-surface");
   });
 });
 

@@ -25,7 +25,11 @@ import { stableStringify } from "./serialize";
  * `prefixHash` covers A, B *and* the tool JSON Schemas: the provider caches the
  * tool definitions alongside the message text, and the schemas are not rendered
  * into `system`, so the hash input is the canonical payload rather than the
- * prompt string.
+ * prompt string. Tools that are not rendered into block B at all (the
+ * orchestrator's `render_layout`, whose description is a multi-kilobyte
+ * component reference) arrive through `additionalTools` and are hashed the same
+ * way: a schema change moves the hash, and a description change moves it through
+ * a digest of the text, so a rewritten reference can never report a false hit.
  *
  * Sorting, not caller order, decides every list here: two builds of the same
  * config must serialize identically or the cache misses for no reason.
@@ -48,6 +52,12 @@ export interface BuildPromptInput {
   catalogSummary: string;
   /** Output of `buildTools`, already collision-free. */
   tools: readonly ToolDefinition[];
+  /**
+   * Tools the provider receives but block B does not render, because their
+   * description is a large reference (the orchestrator's `render_layout`). They
+   * are still part of the cached prefix, so they enter `prefixHash`.
+   */
+  additionalTools?: readonly HashedTool[];
   /** Rendered group map; empty string means "no profile", not "no groups". */
   groupMap: string;
   processes: readonly ProcessSpec[];
@@ -57,15 +67,23 @@ export interface BuildPromptInput {
   hint: string | null;
 }
 
+/** A provider tool that is hashed but not rendered into `system`. */
+export interface HashedTool {
+  name: string;
+  description: string;
+  parametersJsonSchema: Record<string, unknown>;
+}
+
 export interface BuildPromptResult {
   /** A+B+C. Identical for every turn that does not change config or session. */
   system: string;
   /**
-   * The prefix-cache key: `sha256(stableStringify({ a, b, toolSchemas }))`.
-   * Covers the whole provider-visible cached prefix — the A and B text plus every
-   * tool's JSON Schema, which travels out-of-band in `parametersJsonSchema` and
-   * is not rendered into `system`. Hashing A+B alone would report a hit while a
-   * schema change had invalidated the provider's cache.
+   * The prefix-cache key: `sha256(stableStringify({ a, b, toolSchemas, extraTools }))`.
+   * Covers the whole provider-visible cached prefix — the A and B text, every
+   * tool's JSON Schema (which travels out-of-band in `parametersJsonSchema` and
+   * is not rendered into `system`), and the extra tools' description digests.
+   * Hashing A+B alone would report a hit while a schema or tool-reference change
+   * had invalidated the provider's cache.
    */
   prefixHash: string;
   /** Block D: volatile turn data, to be sent as the `user` role. */
@@ -167,6 +185,10 @@ function sortedTools(tools: readonly ToolDefinition[]): ToolDefinition[] {
     if (a.name !== b.name) return a.name < b.name ? -1 : 1;
     return a.operationId < b.operationId ? -1 : a.operationId > b.operationId ? 1 : 0;
   });
+}
+
+function sortedHashedTools(tools: readonly HashedTool[]): HashedTool[] {
+  return [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 function sectionBlocksB(input: BuildPromptInput): { heading: string; body: string } {
@@ -273,10 +295,19 @@ export function buildPrompt(input: BuildPromptInput): BuildPromptResult {
     name: tool.name,
     parametersJsonSchema: tool.parametersJsonSchema,
   }));
+  // A tool that never reaches `system` still reaches the provider, so it is part
+  // of the cached prefix. Its description is too large to hash verbatim alongside
+  // the schemas, but hashing nothing would leave a rewritten reference reporting
+  // a false hit; the digest moves the hash without inflating the payload.
+  const extraTools = sortedHashedTools(input.additionalTools ?? []).map((tool) => ({
+    name: tool.name,
+    parametersJsonSchema: tool.parametersJsonSchema,
+    descriptionDigest: sha256Hex(tool.description),
+  }));
 
   return {
     system: [a, b, c].join(SEP),
-    prefixHash: sha256Hex(stableStringify({ a, b, toolSchemas })),
+    prefixHash: sha256Hex(stableStringify({ a, b, toolSchemas, extraTools })),
     turn: renderTurnBlock(input.digests, input.hint),
   };
 }

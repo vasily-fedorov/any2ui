@@ -185,15 +185,15 @@ describe("validateLayout error messages", () => {
 // ---------------------------------------------------------------------------
 
 describe("schema-driven child references", () => {
-  test("a DataTable whose rows carry child/children/content keys passes", () => {
+  test("row payload keys are never component edges", () => {
+    // Rows now live in the data model, not in the component, so the payload's own
+    // `children`/`child` keys cannot be mistaken for references at all.
     const r = validateLayout([
       {
         id: "root",
         component: "DataTable",
         columns: [{ key: "id", label: "ID" }],
-        rows: [
-          { id: 1, children: ["org-a", "org-b"], child: "someone", content: "cms body" },
-        ],
+        rows: { "@path": "/datasets/orgs/rows" },
       },
     ]);
     expect(r).toEqual({ ok: true });
@@ -695,7 +695,12 @@ describe("union retention needs a single object branch", () => {
     expect(validateLayout(icon({ svgPath: "M0 0" }))).toEqual({ ok: true });
     expect(
       validateLayout([
-        { id: "root", component: "DataTable", columns: [{ key: "id", label: "ID" }], rows: [{ id: 1 }] },
+        {
+          id: "root",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: { "@path": "/datasets/a/rows" },
+        },
       ]),
     ).toEqual({ ok: true });
     expect(
@@ -827,11 +832,15 @@ describe("custom components", () => {
     expect(validateLayout([table]).ok).toBe(true);
   });
 
-  test("DataTable accepts literal rows too", () => {
+  test("DataTable rejects literal rows: rows must be a binding", () => {
     const r = validateLayout([
       { id: "root", component: "DataTable", columns: [{ key: "id", label: "ID" }], rows: [{ id: 1 }] },
     ]);
-    expect(r.ok).toBe(true);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join("\n")).toContain(
+      'components[0] (root): rows must be a binding, not an inline array',
+    );
   });
 
   test("DataTable missing rows fails", () => {
@@ -1028,5 +1037,87 @@ describe("catalogSummaryForPrompt", () => {
     for (const name of catalogComponentNames) {
       expect(text.split("\n").filter((line) => line.startsWith(`- ${name}:`)).length).toBe(1);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, minors 8 and 9: inline row payload and dangling dataset refs.
+// ---------------------------------------------------------------------------
+
+describe("binding discipline", () => {
+  const inline = [
+    { id: "root", component: "DataTable", columns: [{ key: "id", label: "ID" }], rows: [{ id: 1 }] },
+  ];
+
+  test("inline rows are rejected with the component and the property named", () => {
+    const r = validateLayout(inline);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): rows must be a binding, not an inline array — ' +
+        'write {"@path": "/datasets/<ref>/rows"} and put the rows in the data model',
+    ]);
+  });
+
+  test("a pure array property is not a binding slot and stays legal", () => {
+    // `columns` is only ever an array; the rule must not fire on it.
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "id", label: "ID" }],
+        rows: { "@path": "/datasets/a/rows" },
+      },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("an unknown dataset ref is rejected and names the ref", () => {
+    const r = validateLayout(
+      [
+        {
+          id: "root",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: { "@path": "/datasets/result:GetPets:ghost/rows" },
+        },
+      ],
+      { datasetKeys: ["result:GetPets:aaaa1111"] },
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    const joined = r.errors.join("\n");
+    expect(joined).toContain('@path "/datasets/result:GetPets:ghost/rows" does not resolve');
+    expect(joined).toContain("available: result:GetPets:aaaa1111");
+  });
+
+  test("a known dataset ref passes, escaped segments included", () => {
+    const r = validateLayout(
+      [
+        {
+          id: "root",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: { "@path": "/datasets/entity~1pet~1:1/rows" },
+        },
+      ],
+      { datasetKeys: ["entity/pet/:1"] },
+    );
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("a @path outside /datasets/ is not a dataset claim and passes", () => {
+    const r = validateLayout(
+      [
+        {
+          id: "root",
+          component: "Card",
+          child: "text",
+        },
+        { id: "text", component: "Text", text: { "@path": "/user/name" } },
+      ],
+      { datasetKeys: [] },
+    );
+    expect(r).toEqual({ ok: true });
   });
 });

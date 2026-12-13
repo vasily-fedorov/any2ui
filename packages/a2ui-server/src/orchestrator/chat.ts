@@ -27,6 +27,21 @@ import type { ToolDefinition } from "../tools/build";
 import type { DataGoalsPart, DataHealthPart, DataSurfacePart } from "@a2ui/shared-protocol";
 
 /**
+ * A turn-level notice the client renders as a banner (design has no message
+ * channel for provider failures).
+ *
+ * It lives here rather than in `shared-protocol` because it is transport
+ * bookkeeping this server emits, not part of the A2UI wire spec: the existing
+ * `health` part carries target state, not "this turn failed". `http/stream.ts`
+ * registers it as the `notice` data type.
+ */
+export interface DataNoticePart {
+  type: "data-notice";
+  id: "notice";
+  data: { kind: "error"; message: string };
+}
+
+/**
  * The read orchestrator (design §4.5, §6.3–6.4).
  *
  * One turn is up to two LLM steps: the first calls a read tool, the server
@@ -120,7 +135,8 @@ export type StreamChunk =
   | { type: "text"; text: string }
   | DataSurfacePart
   | DataGoalsPart
-  | DataHealthPart;
+  | DataHealthPart
+  | DataNoticePart;
 
 /** The tool the model must call to author a surface. */
 export const RENDER_LAYOUT_TOOL = "render_layout";
@@ -249,19 +265,24 @@ export function surfaceChunks(
   ];
 }
 
+/** The one non-business tool, built once so prompt hashing and the request agree. */
+function renderToolSpec(): LlmToolSpec {
+  return {
+    name: RENDER_LAYOUT_TOOL,
+    description: renderLayoutDescription(),
+    parametersJsonSchema: RENDER_LAYOUT_SCHEMA,
+  };
+}
+
 /** The tool list the model sees: business tools plus the render tool. */
-function llmToolsFor(entries: readonly ToolDefinition[]): LlmToolSpec[] {
+function llmToolsFor(entries: readonly ToolDefinition[], renderTool: LlmToolSpec): LlmToolSpec[] {
   return [
     ...entries.map((tool) => ({
       name: tool.name,
       description: tool.description,
       parametersJsonSchema: tool.parametersJsonSchema,
     })),
-    {
-      name: RENDER_LAYOUT_TOOL,
-      description: renderLayoutDescription(),
-      parametersJsonSchema: RENDER_LAYOUT_SCHEMA,
-    },
+    renderTool,
   ];
 }
 
@@ -367,9 +388,11 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   const toolByName = new Map(entries.map((tool) => [tool.name, tool]));
   const opById = new Map(ctx.operations.map((op) => [op.id, op]));
 
+  const renderTool = renderToolSpec();
   const prompt = buildPrompt({
     catalogSummary: catalogSummaryForPrompt(),
     tools: entries,
+    additionalTools: [renderTool],
     groupMap: groupMapFromProfile(ctx.profile),
     processes: ctx.processes,
     goal: ctx.session.activeGoal,
@@ -378,7 +401,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     hint: null,
   });
 
-  const llmTools = llmToolsFor(entries);
+  const llmTools = llmToolsFor(entries, renderTool);
   const messages = baseMessages(prompt.turn, ctx.messages);
 
   const toolCalls: string[] = [];
@@ -389,6 +412,9 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   let layoutRetries = 0;
   let layoutExhausted = false;
   let readHappened = false;
+  let lastReadKey: string | null = null;
+  /** Set when the provider itself failed; the turn then ends with a notice. */
+  let providerError: string | null = null;
 
   const callTool = async (call: LlmToolCallOut): Promise<CallOutcome> => {
     if (call.name === RENDER_LAYOUT_TOOL) {
@@ -398,7 +424,9 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
         layoutRetries += 1;
         return { content: parsed.error, retryable: true };
       }
-      const validation = validateLayout(parsed.value);
+      const validation = validateLayout(parsed.value, {
+        datasetKeys: [...ctx.session.datasets.keys()],
+      });
       if (validation.ok) return { content: "layout accepted", layout: parsed.value };
       if (layoutRetries < MAX_LAYOUT_RETRIES) {
         layoutRetries += 1;
@@ -458,6 +486,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       now,
     );
     readHappened = true;
+    lastReadKey = stored.key;
     const digest = digestFromEntry({
       key: stored.key,
       operationId: op.id,
@@ -479,26 +508,36 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     const assistantText: string[] = [];
     const calls: LlmToolCallOut[] = [];
 
-    for await (const event of ctx.llmClient.stream({
-      system: prompt.system,
-      messages,
-      tools: llmTools,
-    })) {
-      if (event.type === "text") {
-        if (!sawText) {
-          sawText = true;
-          ttftMs = now() - startedAt;
+    let stepFailed = false;
+    try {
+      for await (const event of ctx.llmClient.stream({
+        system: prompt.system,
+        messages,
+        tools: llmTools,
+      })) {
+        if (event.type === "text") {
+          if (!sawText) {
+            sawText = true;
+            ttftMs = now() - startedAt;
+          }
+          assistantText.push(event.text);
+          yield { type: "text", text: event.text };
+        } else if (event.type === "tool-call") {
+          calls.push({ id: event.id, name: event.name, args: event.args });
+        } else {
+          usage.promptTokens += event.usage.promptTokens;
+          usage.completionTokens += event.usage.completionTokens;
+          usage.cacheHitTokens += event.usage.cacheHitTokens;
         }
-        assistantText.push(event.text);
-        yield { type: "text", text: event.text };
-      } else if (event.type === "tool-call") {
-        calls.push({ id: event.id, name: event.name, args: event.args });
-      } else {
-        usage.promptTokens += event.usage.promptTokens;
-        usage.completionTokens += event.usage.completionTokens;
-        usage.cacheHitTokens += event.usage.cacheHitTokens;
       }
+    } catch (error) {
+      // The provider is an external dependency: a refused connection or a
+      // malformed stream must reach the client as a notice it can render, and
+      // must still produce a metric — a silent 500 measures nothing.
+      stepFailed = true;
+      providerError = error instanceof Error ? error.message : String(error);
     }
+    if (stepFailed) break;
 
     if (calls.length === 0) break;
     messages.push({ role: "assistant", content: assistantText.join(""), toolCalls: calls });
@@ -518,10 +557,10 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       const acceptedLayout =
         outcome.layout !== undefined && outcome.layout !== null;
       if (acceptedLayout) layout = outcome.layout ?? null;
-      if (outcome.exhausted === true) {
-        layoutExhausted = true;
-        stopTurn = true;
-      }
+      // `exhausted` marks this call's failure only: a sibling call in the same
+      // message may have been accepted, and reporting `fallback` for the model's
+      // own layout would make the metric describe a surface nobody saw.
+      if (outcome.exhausted === true) stopTurn = true;
       if (outcome.retryable === true || !acceptedLayout) continueTurn = true;
     }
 
@@ -533,12 +572,15 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     if (layout !== null || stopTurn || !continueTurn) break;
   }
 
-  if (layout === null && readHappened) {
-    const digest = sessionDigests(ctx.session).at(-1);
-    if (digest !== undefined) {
+  if (layout === null && readHappened && lastReadKey !== null) {
+    // The key of the last successful read *in this turn*, not the last Map entry:
+    // `putResult` refreshes an existing key in place, so re-reading the first
+    // dataset leaves it early in insertion order while a later one stays last.
+    const entry = ctx.session.datasets.get(lastReadKey);
+    if (entry !== undefined) {
       // The model read data but never produced an acceptable layout. A validated
       // table beats a silent client, and `fallback` makes it visible in metrics.
-      layout = fallbackTableLayout(digest);
+      layout = fallbackTableLayout(digestFromEntry(entry));
       layoutExhausted = true;
     }
   }
@@ -552,6 +594,17 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   }
 
   yield goalsPart(ctx.session, ctx.profile);
+
+  if (providerError !== null) {
+    yield {
+      type: "data-notice",
+      id: "notice",
+      data: {
+        kind: "error",
+        message: `The model provider failed: ${providerError}. This turn produced no answer; retry.`,
+      },
+    };
+  }
 
   ctx.session.turns += 1;
   const totalMs = now() - startedAt;
@@ -574,6 +627,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     renderMode,
     validationRetries: layoutRetries,
     fallback,
+    failed: providerError !== null,
   };
   recordTurn(metric, ctx.metricSink);
 }

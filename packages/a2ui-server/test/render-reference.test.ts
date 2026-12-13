@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { catalog, catalogComponentNames } from "../src/render/catalog";
-import { componentReference } from "../src/render/reference";
+import { componentReference, renderLayoutDescription } from "../src/render/reference";
+import { RENDER_LAYOUT_TOOL, runTurn } from "../src/orchestrator/chat";
+import type { LlmEvent, LlmStream, TurnContext } from "../src/orchestrator/chat";
+import type { TargetConfig } from "../src/config";
+import { createSessionStore } from "../src/session/store";
 
 /**
  * The reference is derived from the catalog, so it may not drift from it. These
@@ -61,5 +65,51 @@ describe("componentReference", () => {
 
   test("the reference is stable across calls", () => {
     expect(componentReference()).toBe(componentReference());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, minor 10: the tool the orchestrator sends actually carries the
+// reference. Asserting `componentReference()` only guards the generator; this
+// guards the wiring between it and the request.
+// ---------------------------------------------------------------------------
+
+describe("render_layout tool description", () => {
+  const CONFIG: TargetConfig = {
+    id: "petstore",
+    title: "Petstore",
+    openapiPath: "/specs/petstore.yaml",
+    baseUrl: "http://target.test/api/v3",
+    processPaths: [],
+    models: { render: "render-model", plan: "plan-model" },
+    allow: { methods: ["GET"], paths: ["*"] },
+  };
+
+  test("the request's render_layout description contains the component reference", async () => {
+    const captured: { tools: readonly { name: string; description: string }[] }[] = [];
+    const llm: LlmStream = {
+      async *stream(request): AsyncGenerator<LlmEvent, void, void> {
+        captured.push({ tools: request.tools });
+        yield { type: "text", text: "ok" };
+        yield { type: "finish", usage: { promptTokens: 1, completionTokens: 1, cacheHitTokens: 0 } };
+      },
+    };
+    const ctx: TurnContext = {
+      session: createSessionStore().getOrCreate("s1", "petstore"),
+      config: CONFIG,
+      processes: [],
+      operations: [],
+      messages: [{ role: "user", text: "hi" }],
+      model: "render-model",
+      llmClient: llm,
+      now: () => 0,
+      metricSink: () => {},
+    };
+    for await (const _chunk of runTurn(ctx)) void _chunk;
+
+    const spec = captured[0]?.tools.find((tool) => tool.name === RENDER_LAYOUT_TOOL);
+    expect(spec).toBeDefined();
+    expect(spec!.description).toContain(componentReference());
+    expect(spec!.description).toBe(renderLayoutDescription());
   });
 });

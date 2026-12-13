@@ -1,5 +1,6 @@
 import type { TargetConfig } from "../config";
-import type { FetchLike } from "../runtime";
+import type { AbortSignalApi, FetchLike } from "../runtime";
+import { runtimeAbortSignal } from "../runtime";
 import type { DataHealthPart } from "@a2ui/shared-protocol";
 
 /**
@@ -32,17 +33,21 @@ function versionFrom(json: unknown): string | null {
   return null;
 }
 
+/** The health probe's deadline; a hung target must not hang the route. */
+export const HEALTH_TIMEOUT_MS = 5_000;
+
 /**
  * Probes the target's health path, or the base URL when none is declared.
  *
  * A 5xx is `down`; any 2xx is `ok`; a 4xx on one path is `degraded` — the server
- * answered but not the way the config expected — and a transport failure is
- * `down`. Nothing here throws: health must never fail the request that asked.
+ * answered but not the way the config expected — and a transport failure or a
+ * timeout is `down`. Nothing here throws: health must never fail the request
+ * that asked.
  */
 export async function checkHealth(
   cfg: Pick<TargetConfig, "baseUrl" | "healthPath">,
   fetchImpl: FetchLike,
-  signalFactory?: { timeout(ms: number): { readonly aborted: boolean } },
+  signalFactory: AbortSignalApi = runtimeAbortSignal,
 ): Promise<HealthSnapshot> {
   const declared = cfg.healthPath !== undefined;
   const url = declared
@@ -53,9 +58,7 @@ export async function checkHealth(
   let status = 0;
   let json: unknown = undefined;
   try {
-    const init = signalFactory === undefined
-      ? { method: "GET" }
-      : { method: "GET", signal: signalFactory.timeout(5_000) };
+    const init = { method: "GET", signal: signalFactory.timeout(HEALTH_TIMEOUT_MS) };
     const response = await fetchImpl(url, init);
     status = response.status;
     const text = await response.text();

@@ -237,6 +237,38 @@ describe("buildPrompt cache stability", () => {
     expect(a.prefixHash).not.toBe(b.prefixHash);
   });
 
+  test("a render-tool description change moves prefixHash and leaves system identical", () => {
+    const renderTool = {
+      name: "render_layout",
+      description: "Component reference:\nDataTable(id,component,columns,rows)",
+      parametersJsonSchema: { type: "object", properties: { components: { type: "array" } } },
+    };
+    const reworded = { ...renderTool, description: "Component reference:\nDataTable(rows,columns)" };
+    const reschema = {
+      ...renderTool,
+      parametersJsonSchema: { type: "object", properties: { components: { type: "object" } } },
+    };
+
+    const before = buildPrompt({ ...baseInput, additionalTools: [renderTool] });
+    const afterText = buildPrompt({ ...baseInput, additionalTools: [reworded] });
+    const afterSchema = buildPrompt({ ...baseInput, additionalTools: [reschema] });
+
+    // The reference lives in the tool block, never in `system`: block A/B bytes
+    // must be identical or every turn would miss the provider cache.
+    expect(before.system).toBe(afterText.system);
+    expect(before.system).toBe(afterSchema.system);
+    expect(before.prefixHash).not.toBe(afterText.prefixHash);
+    expect(before.prefixHash).not.toBe(afterSchema.prefixHash);
+  });
+
+  test("the extra tools are order-independent", () => {
+    const one = { name: "render_layout", description: "a", parametersJsonSchema: { type: "object" } };
+    const two = { name: "render_view", description: "b", parametersJsonSchema: { type: "object" } };
+    const ordered = buildPrompt({ ...baseInput, additionalTools: [one, two] });
+    const reversed = buildPrompt({ ...baseInput, additionalTools: [two, one] });
+    expect(ordered.prefixHash).toBe(reversed.prefixHash);
+  });
+
   test("смена when в описании и удаление инструмента меняют prefixHash", () => {
     const before = buildPrompt({ ...baseInput, tools: [toolA, toolB] });
     const reworded = buildPrompt({

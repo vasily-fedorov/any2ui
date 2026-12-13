@@ -1,15 +1,16 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
 import type { UIDataTypes, UIMessage, UIMessageChunk } from "ai";
 import type { DataGoalsPart, DataHealthPart, DataSurfacePart } from "@a2ui/shared-protocol";
-import type { StreamChunk } from "../orchestrator/chat";
+import type { DataNoticePart, StreamChunk } from "../orchestrator/chat";
 
 /**
  * The HTTP transport for one turn: orchestrator chunks -> AI SDK UI chunks.
  *
- * Kept a pure function so the wire contract is tested without a socket: the
- * Hono handlers feed it a chunk list, and a test asserts the exact chunk array.
- * `writer.merge` would do the same job for a live model stream, but it needs the
- * provider's stream object, which would make the SSE shape untestable offline.
+ * The mapper is incremental (`createChunkEmitter`) so the route can push each
+ * orchestrator chunk to the client the moment it is yielded: a text delta must
+ * leave the server before the turn ends, or time-to-first-byte equals the whole
+ * turn. `toUiChunks` is the same emitter over a finished array, which is what the
+ * wire-shape tests assert.
  */
 
 /** Data part names this server emits, as `DATA_TYPES` for `UIMessage`. */
@@ -17,6 +18,7 @@ export interface ServerDataTypes extends UIDataTypes {
   surface: DataSurfacePart["data"];
   goals: DataGoalsPart["data"];
   health: DataHealthPart["data"];
+  notice: DataNoticePart["data"];
 }
 
 export type ServerUIMessage = UIMessage<unknown, ServerDataTypes>;
@@ -25,36 +27,76 @@ export type ServerChunk = UIMessageChunk<unknown, ServerDataTypes>;
 /** Text parts need an id in the UI protocol; one per turn is enough. */
 const TEXT_ID = "text-0";
 
+export interface ChunkEmitter {
+  /** UI chunks for one orchestrator chunk, in order. Empty for an empty delta. */
+  emit(chunk: StreamChunk): ServerChunk[];
+  /** The queued text-end, if a text part was opened. */
+  finish(): ServerChunk[];
+}
+
 /**
- * Maps chunks to UI chunks, opening and closing the text part exactly once.
+ * Opens and closes the text part exactly once across a turn.
  *
- * Text deltas may interleave with nothing else in this build, so a single text
- * part per turn is correct and ids stay stable for the client's reducer.
+ * An empty delta opens nothing: `""` carries no information, and a client that
+ * receives `text-start`/`text-end` alone renders an empty bubble. Text may
+ * interleave with nothing else in this build, so one text part per turn is
+ * correct and ids stay stable for the client's reducer.
  */
-export function toUiChunks(chunks: readonly StreamChunk[]): ServerChunk[] {
-  const out: ServerChunk[] = [];
+export function createChunkEmitter(): ChunkEmitter {
   let textOpen = false;
-
-  for (const chunk of chunks) {
-    if (chunk.type === "text") {
+  return {
+    emit(chunk: StreamChunk): ServerChunk[] {
+      if (chunk.type !== "text") return [chunk];
+      if (chunk.text.length === 0) return [];
       if (!textOpen) {
-        out.push({ type: "text-start", id: TEXT_ID });
         textOpen = true;
+        return [
+          { type: "text-start", id: TEXT_ID },
+          { type: "text-delta", id: TEXT_ID, delta: chunk.text },
+        ];
       }
-      out.push({ type: "text-delta", id: TEXT_ID, delta: chunk.text });
-      continue;
-    }
-    out.push(chunk);
-  }
+      return [{ type: "text-delta", id: TEXT_ID, delta: chunk.text }];
+    },
+    finish(): ServerChunk[] {
+      return textOpen ? [{ type: "text-end", id: TEXT_ID }] : [];
+    },
+  };
+}
 
-  if (textOpen) out.push({ type: "text-end", id: TEXT_ID });
+/** Maps a finished chunk list; the deterministic shape the wire tests assert. */
+export function toUiChunks(chunks: readonly StreamChunk[]): ServerChunk[] {
+  const emitter = createChunkEmitter();
+  const out: ServerChunk[] = [];
+  for (const chunk of chunks) out.push(...emitter.emit(chunk));
+  out.push(...emitter.finish());
   return out;
 }
 
 /** The response type `createUIMessageStreamResponse` produces, without naming a DOM global. */
 export type StreamResponse = ReturnType<typeof createUIMessageStreamResponse>;
 
-/** Wraps a finished chunk list as an SSE response, which is what the route returns. */
+/**
+ * Streams a live chunk source as an SSE response.
+ *
+ * `execute` is async and drains the source itself, so the response goes out
+ * before the turn completes; a provider failure that escapes the orchestrator
+ * becomes an `error` chunk via `onError` instead of a 500 with no body.
+ */
+export function streamResponse(source: AsyncIterable<StreamChunk>): StreamResponse {
+  const stream = createUIMessageStream<ServerUIMessage>({
+    execute: async ({ writer }) => {
+      const emitter = createChunkEmitter();
+      for await (const chunk of source) {
+        for (const ui of emitter.emit(chunk)) writer.write(ui);
+      }
+      for (const ui of emitter.finish()) writer.write(ui);
+    },
+    onError: (error) => (error instanceof Error ? error.message : "stream failed"),
+  });
+  return createUIMessageStreamResponse({ stream });
+}
+
+/** Wraps a finished chunk list as an SSE response. */
 export function chunkResponse(chunks: readonly StreamChunk[]): StreamResponse {
   const uiChunks = toUiChunks(chunks);
   const stream = createUIMessageStream<ServerUIMessage>({

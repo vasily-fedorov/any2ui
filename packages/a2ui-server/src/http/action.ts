@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { chunkResponse } from "./stream";
+import { streamResponse } from "./stream";
 import type { HttpEnv } from "./context";
-import { collectTurn, jsonError, sessionIdOf } from "./context";
+import { jsonError, openTurn, sessionIdOf } from "./context";
 
 /** The A2UI `action` a client sends (design §4.3). */
 export interface ActionEnvelope {
@@ -109,7 +109,6 @@ export function mountAction(app: Hono, env: HttpEnv): void {
 
     const turn = actionToTurn(action);
     if (turn.selectedRef !== null) session.screenContext.selectedRef = turn.selectedRef;
-    const chunks = await collectTurn(env, session, bundle, [{ role: "user", text: turn.text }]);
-    return chunkResponse(chunks);
+    return streamResponse(openTurn(env, session, bundle, [{ role: "user", text: turn.text }]));
   });
 }

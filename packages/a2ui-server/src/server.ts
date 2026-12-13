@@ -12,10 +12,11 @@ import { loadProfile } from "./profile/load";
 import { healthPart } from "./target/health";
 
 export type { ServerDeps, TargetBundle } from "./http/context";
-export { turnMessages } from "./http/context";
+export { parseTurnMessages } from "./http/context";
+export type { ParsedTurnMessages, TurnMessagesResult } from "./http/context";
 export { actionOf, actionToTurn } from "./http/action";
 export type { ChatRequestBody } from "./http/chat";
-export { chunkResponse, toUiChunks } from "./http/stream";
+export { chunkResponse, createChunkEmitter, streamResponse, toUiChunks } from "./http/stream";
 
 /** Loads a target by id: config, spec parse, classification, profile. */
 export function loadTarget(targetId: string): TargetBundle {
@@ -88,6 +89,12 @@ export function createServer(deps: ServerDeps): Hono {
   );
 
   app.notFound((c) => jsonError(c, 404, `no route for ${c.req.method} ${c.req.path}`));
+
+  // A route that throws before it can stream (a target loader bug, a JSON
+  // serializer failure) must still answer JSON: the default Hono handler returns
+  // a bare 500 the client cannot read, and this server's contract everywhere else
+  // is `{error}`.
+  app.onError((error, c) => jsonError(c, 500, error.message));
 
   return app;
 }

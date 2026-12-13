@@ -6,8 +6,8 @@ import { runTurn } from "../orchestrator/chat";
 import { createSessionStore } from "../session/store";
 import type { SessionStore } from "../session/store";
 import type { Context } from "hono";
-import type { FetchLike } from "../runtime";
-import { runtimeFetch } from "../runtime";
+import type { AbortSignalApi, FetchLike } from "../runtime";
+import { runtimeAbortSignal, runtimeFetch } from "../runtime";
 import { checkHealth, healthPart } from "../target/health";
 import type { HealthSnapshot } from "../target/health";
 import type { ServerUIMessage } from "./stream";
@@ -30,6 +30,8 @@ export interface ServerDeps {
   metricSink?: (line: string) => void;
   now?: () => number;
   defaultTargetId?: string;
+  /** Deadline factory for the health probe; defaults to the host `AbortSignal`. */
+  signal?: AbortSignalApi;
 }
 
 /** Shared state the route modules close over. */
@@ -37,6 +39,7 @@ export interface HttpEnv {
   sessions: SessionStore;
   fetchImpl: FetchLike;
   now: () => number;
+  signal: AbortSignalApi;
   deps: ServerDeps;
 }
 
@@ -45,6 +48,7 @@ export function createHttpEnv(deps: ServerDeps): HttpEnv {
     sessions: deps.sessions ?? createSessionStore(),
     fetchImpl: deps.fetchImpl ?? runtimeFetch,
     now: deps.now ?? (() => Date.now()),
+    signal: deps.signal ?? runtimeAbortSignal,
     deps,
   };
 }
@@ -73,29 +77,63 @@ export function sessionIdOf(body: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/**
- * Text of every text part, in order.
- *
- * Only text parts reach the orchestrator: a tool part from the client's own
- * history would describe a server-side call the orchestrator already recorded,
- * and replaying it would duplicate the dataset write.
- */
-function textOf(message: ServerUIMessage): string {
-  return message.parts
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
-    .map((part) => part.text)
-    .join("\n");
+export interface ParsedTurnMessages {
+  messages: { role: "user" | "assistant"; text: string }[];
 }
 
-export function turnMessages(messages: readonly ServerUIMessage[]): { role: "user" | "assistant"; text: string }[] {
-  const out: { role: "user" | "assistant"; text: string }[] = [];
-  for (const message of messages) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    const text = textOf(message);
-    if (text.trim().length === 0 && message.role === "assistant") continue;
-    out.push({ role: message.role, text });
+export type TurnMessagesResult = ({ ok: true } & ParsedTurnMessages) | { ok: false; error: string };
+
+/**
+ * Validates the client's `messages` before any of it reaches the orchestrator.
+ *
+ * The body is untrusted: `parts` may be absent (an assistant turn with only a
+ * tool call has none to replay), but a non-array `parts`, a non-object message,
+ * or a non-string text part is a client bug whose message must name the offending
+ * index instead of surfacing as a `TypeError`. Only text parts are read: a tool
+ * part from the client's own history would describe a server-side call the
+ * orchestrator already recorded, and replaying it would duplicate the dataset
+ * write.
+ */
+export function parseTurnMessages(value: unknown): TurnMessagesResult {
+  if (!Array.isArray(value)) {
+    return { ok: false, error: '"messages" must be an array of UI messages' };
   }
-  return out;
+  const out: { role: "user" | "assistant"; text: string }[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return { ok: false, error: `messages[${index}] must be an object {"role", "parts"}` };
+    }
+    const message = entry as Record<string, unknown>;
+    const role = message["role"];
+    if (role !== "user" && role !== "assistant") {
+      return { ok: false, error: `messages[${index}].role must be "user" or "assistant"` };
+    }
+    const rawParts = message["parts"];
+    if (rawParts !== undefined && !Array.isArray(rawParts)) {
+      return { ok: false, error: `messages[${index}].parts must be an array when present` };
+    }
+    const parts: unknown[] = rawParts ?? [];
+    const texts: string[] = [];
+    for (const [partIndex, part] of parts.entries()) {
+      if (typeof part !== "object" || part === null || Array.isArray(part)) {
+        return { ok: false, error: `messages[${index}].parts[${partIndex}] must be an object` };
+      }
+      const record = part as Record<string, unknown>;
+      if (record["type"] !== "text") continue;
+      const text = record["text"];
+      if (typeof text !== "string") {
+        return {
+          ok: false,
+          error: `messages[${index}].parts[${partIndex}].text must be a string`,
+        };
+      }
+      texts.push(text);
+    }
+    const joined = texts.join("\n");
+    if (joined.trim().length === 0 && role === "assistant") continue;
+    out.push({ role, text: joined });
+  }
+  return { ok: true, messages: out };
 }
 
 export async function refreshHealth(
@@ -103,7 +141,7 @@ export async function refreshHealth(
   session: SessionState,
   bundle: TargetBundle,
 ): Promise<HealthSnapshot> {
-  const snapshot = await checkHealth(bundle.config, env.fetchImpl);
+  const snapshot = await checkHealth(bundle.config, env.fetchImpl, env.signal);
   session.health = {
     status: snapshot.status,
     checkedAt: new Date(env.now()).toISOString(),
@@ -112,16 +150,26 @@ export async function refreshHealth(
   return snapshot;
 }
 
-/** Runs one turn to completion and returns its chunks, ready for the SSE mapper. */
-export async function collectTurn(
+/**
+ * One turn as a live chunk stream.
+ *
+ * The route hands this generator straight to `streamResponse`, so a text delta
+ * reaches the client before the turn finishes; collecting first would make
+ * time-to-first-byte equal the whole turn. `health: true` prepends the probe a
+ * brand-new session needs.
+ */
+export async function* openTurn(
   env: HttpEnv,
   session: SessionState,
   bundle: TargetBundle,
   messages: { role: "user" | "assistant"; text: string }[],
-): Promise<StreamChunk[]> {
+  options: { health?: boolean } = {},
+): AsyncGenerator<StreamChunk, void, void> {
   const model = bundle.config.models.render;
-  const chunks: StreamChunk[] = [];
-  for await (const chunk of runTurn({
+  if (options.health === true) {
+    yield healthPart(await refreshHealth(env, session, bundle));
+  }
+  yield* runTurn({
     session,
     config: bundle.config,
     ...(bundle.profile === undefined ? {} : { profile: bundle.profile }),
@@ -133,10 +181,7 @@ export async function collectTurn(
     ...(env.deps.fetchImpl === undefined ? {} : { fetchImpl: env.deps.fetchImpl }),
     ...(env.deps.metricSink === undefined ? {} : { metricSink: env.deps.metricSink }),
     now: env.now,
-  })) {
-    chunks.push(chunk);
-  }
-  return chunks;
+  });
 }
 
 export { healthPart };

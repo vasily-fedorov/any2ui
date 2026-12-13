@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ApiProfile, ProcessSpec } from "@a2ui/shared-protocol";
+import { sha256Hex } from "@a2ui/shared-protocol/openapi";
 import type { TargetConfig } from "../src/config";
 import type { ResultDigest } from "../src/dataset/types";
 import type { OperationDescriptor } from "../src/openapi/parser";
@@ -14,6 +15,10 @@ import type {
 import { RENDER_LAYOUT_TOOL, runTurn } from "../src/orchestrator/chat";
 import type { TargetRequestOptions, TargetResponse } from "../src/target/client";
 import { createSessionStore } from "../src/session/store";
+import { stableStringify } from "../src/prompt/serialize";
+import { buildPrompt, groupMapFromProfile } from "../src/prompt/blocks";
+import { catalogSummaryForPrompt } from "../src/render/catalog";
+import { buildTools } from "../src/tools/build";
 
 /**
  * Offline orchestrator tests. The fake stream is scripted per step, the target
@@ -180,19 +185,28 @@ async function collect(
   };
 }
 
-const TABLE_ARGS = {
-  components: [
-    {
-      id: "root",
-      component: "DataTable",
-      columns: [
-        { key: "id", label: "ID" },
-        { key: "name", label: "Name" },
-      ],
-      rows: { "@path": "/datasets/result:GetPets:deadbeef/rows" },
-    },
-  ],
-};
+/** The key `putResult` derives, so a layout's `@path` resolves against the session. */
+function datasetKey(params: Record<string, unknown> = {}): string {
+  return `result:GetPets:${sha256Hex(stableStringify(params)).slice(0, 8)}`;
+}
+
+function tableArgs(params: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    components: [
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [
+          { key: "id", label: "ID" },
+          { key: "name", label: "Name" },
+        ],
+        rows: { "@path": `/datasets/${datasetKey(params)}/rows` },
+      },
+    ],
+  };
+}
+
+const TABLE_ARGS = tableArgs();
 
 function surfaceParts(chunks: readonly StreamChunk[]): { id: string; json: string }[] {
   return chunks
@@ -210,7 +224,7 @@ describe("read turn", () => {
       [
         { type: "text", text: "Вот доступные " },
         { type: "text", text: "питомцы." },
-        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS },
+        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: tableArgs({ status: "available" }) },
         { type: "finish", usage: USAGE },
       ],
     ]);
@@ -271,7 +285,7 @@ describe("read turn", () => {
         { type: "tool-call", id: "c1", name: "GetPets", args: { params: { status: "sold" } } },
         { type: "finish", usage: USAGE },
       ],
-      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: tableArgs({ status: "sold" }) }, { type: "finish", usage: USAGE }],
     ]);
     expect(h.targetCalls).toHaveLength(1);
     expect(h.targetCalls[0]?.options.params).toEqual({ status: "sold" });
@@ -453,6 +467,214 @@ describe("layout validation", () => {
   });
 });
 
+describe("fallback binds the dataset this turn last read", () => {
+  test("a re-read of an existing key wins over the last-inserted entry", async () => {
+    // Turn 1 stores `status=available`, turn 2 stores `status=sold`, turn 3
+    // re-reads `available` and never renders. `putResult` refreshes the first key
+    // in place, so it stays first in insertion order: a fallback that took the
+    // last Map entry would bind the sold rows to an available-pets answer.
+    const session = createSessionStore().getOrCreate("s1", "petstore");
+    const sold = tableArgs({ status: "sold" });
+    const available = tableArgs({ status: "available" });
+    const steps: readonly (readonly LlmEvent[])[] = [
+      [
+        { type: "tool-call", id: "c1", name: "GetPets", args: { params: { status: "available" } } },
+        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: available },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        { type: "tool-call", id: "c3", name: "GetPets", args: { params: { status: "sold" } } },
+        { type: "tool-call", id: "c4", name: RENDER_LAYOUT_TOOL, args: sold },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        { type: "tool-call", id: "c5", name: "GetPets", args: { params: { status: "available" } } },
+        { type: "finish", usage: USAGE },
+      ],
+    ];
+    const script = scriptedLlm(steps);
+    const metrics: string[] = [];
+    const ctx: TurnContext = {
+      session,
+      config: CONFIG,
+      profile: PROFILE,
+      processes: PROCESSES,
+      operations: [GET_PETS],
+      messages: [{ role: "user", text: "go" }],
+      model: "render-model",
+      llmClient: script.llm,
+      now: () => 0,
+      metricSink: (line) => metrics.push(line),
+      targetRequest: async () => ({ status: 200, headers: {}, json: PETS }),
+    };
+
+    for (let turn = 0; turn < 2; turn += 1) for await (const _chunk of runTurn(ctx)) void _chunk;
+    expect([...session.datasets.keys()]).toEqual([datasetKey({ status: "available" }), datasetKey({ status: "sold" })]);
+
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn(ctx)) chunks.push(chunk);
+
+    const structure = surfaceParts(chunks).find((part) => part.id === "main")!.json;
+    expect(structure).toContain(`/datasets/${datasetKey({ status: "available" })}/rows`);
+    expect(structure).not.toContain(datasetKey({ status: "sold" }));
+    const metric = JSON.parse(metrics.at(-1) ?? "{}") as Record<string, unknown>;
+    expect(metric["renderMode"]).toBe("fallback");
+    expect(metric["fallback"]).toBe(true);
+  });
+});
+
+describe("layout acceptance in one message", () => {
+  test("[GOOD, BAD] keeps the accepted layout and does not claim a fallback", async () => {
+    const broken = { components: [{ id: "nope", component: "DataTable", columns: [] }] };
+    const h = await collect([
+      [
+        { type: "tool-call", id: "c1", name: "GetPets", args: {} },
+        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: broken },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        { type: "tool-call", id: "c3", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS },
+        { type: "tool-call", id: "c4", name: RENDER_LAYOUT_TOOL, args: broken },
+        { type: "finish", usage: USAGE },
+      ],
+    ]);
+
+    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
+    expect(metric["renderMode"]).toBe("layout");
+    expect(metric["fallback"]).toBe(false);
+    const structure = surfaceParts(h.chunks).find((part) => part.id === "main")!.json;
+    expect(structure).toContain("DataTable");
+    expect(structure).toContain("@path");
+  });
+});
+
+describe("provider failure", () => {
+  test("a throw mid-turn yields one notice and one honest metric", async () => {
+    const metrics: string[] = [];
+    const llm: LlmStream = {
+      async *stream(): AsyncGenerator<LlmEvent, void, void> {
+        yield { type: "text", text: "partial" };
+        throw new Error("gateway unreachable");
+      },
+    };
+    const ctx: TurnContext = {
+      session: createSessionStore().getOrCreate("s1", "petstore"),
+      config: CONFIG,
+      profile: PROFILE,
+      processes: PROCESSES,
+      operations: [GET_PETS],
+      messages: [{ role: "user", text: "go" }],
+      model: "render-model",
+      llmClient: llm,
+      now: () => 0,
+      metricSink: (line) => metrics.push(line),
+      targetRequest: async () => ({ status: 200, headers: {}, json: PETS }),
+    };
+
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn(ctx)) chunks.push(chunk);
+
+    expect(chunks.filter((chunk) => chunk.type === "text").map((chunk) => chunk.type === "text" ? chunk.text : "").join("")).toBe(
+      "partial",
+    );
+    const notice = chunks.find((chunk): chunk is Extract<StreamChunk, { type: "data-notice" }> => chunk.type === "data-notice");
+    expect(notice).toBeDefined();
+    expect(notice!.data.message).toContain("gateway unreachable");
+    expect(chunks.some((chunk) => chunk.type === "data-surface")).toBe(false);
+
+    expect(metrics).toHaveLength(1);
+    const metric = JSON.parse(metrics[0]!) as Record<string, unknown>;
+    expect(metric["failed"]).toBe(true);
+    expect(metric["renderMode"]).toBe("text");
+    expect(metric["fallback"]).toBe(false);
+    // The session still counts the turn, so turn numbers stay monotonic.
+    expect(ctx.session.turns).toBe(1);
+  });
+});
+
+describe("prefixHash covers the render tool", () => {
+  test("the render tool participates in the hashed prefix, not only the request", async () => {
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
+    ]);
+    expect(h.requests[0]!.tools.map((tool) => tool.name).sort()).toEqual(["GetPets", RENDER_LAYOUT_TOOL]);
+
+    // The same prompt without the render tool: if the two hashes matched, the
+    // tool block would be outside the cache key and a reference rewrite could
+    // never move it.
+    const entries = Object.values(buildTools([GET_PETS], PROFILE)).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+    const withoutRender = buildPrompt({
+      catalogSummary: catalogSummaryForPrompt(),
+      tools: entries,
+      groupMap: groupMapFromProfile(PROFILE),
+      processes: PROCESSES,
+      goal: null,
+      facts: "",
+      digests: [],
+      hint: null,
+    });
+    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
+    expect(withoutRender.system).toBe(h.requests[0]!.system);
+    expect(metric["prefixHash"]).not.toBe(withoutRender.prefixHash);
+  });
+});
+
+describe("dangling dataset refs", () => {
+  test("a @path naming no dataset is rejected with the ref in the message", async () => {
+    const ghost = {
+      components: [
+        {
+          id: "root",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: { "@path": "/datasets/result:GetPets:ghost/rows" },
+        },
+      ],
+    };
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: ghost }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c3", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
+    ]);
+
+    const rejection = h.requests[2]?.messages.at(-1);
+    const text = rejection?.role === "tool" ? rejection.content : "";
+    expect(text).toContain("result:GetPets:ghost");
+    expect(text).toContain("does not resolve");
+    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
+    expect(metric["validationRetries"]).toBe(1);
+    expect(metric["renderMode"]).toBe("layout");
+  });
+
+  test("inline rows are rejected as a binding violation, naming component and prop", async () => {
+    const inline = {
+      components: [
+        {
+          id: "root",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: [{ id: 1, name: "doggie" }],
+        },
+      ],
+    };
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: inline }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c3", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
+    ]);
+    const rejection = h.requests[2]?.messages.at(-1);
+    const text = rejection?.role === "tool" ? rejection.content : "";
+    expect(text).toContain("components[0] (root)");
+    expect(text).toContain("rows must be a binding");
+    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
+    expect(metric["validationRetries"]).toBe(1);
+    expect(metric["renderMode"]).toBe("layout");
+  });
+});
+
 describe("metric shape", () => {
   test("каждая метрика — одна JSON-строка с полным набором полей", async () => {
     const h = await collect([
@@ -467,6 +689,7 @@ describe("metric shape", () => {
         "cacheHitTokens",
         "cacheMissTokens",
         "completionTokens",
+        "failed",
         "fallback",
         "model",
         "prefixHash",

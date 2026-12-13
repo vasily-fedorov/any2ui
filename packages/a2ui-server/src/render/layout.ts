@@ -4,6 +4,7 @@ import { catalog, catalogComponentNames, componentValidator } from "./catalog";
 import {
   ARRAY_ITEM,
   childSlotsFor,
+  dataBindingPropsFor,
   unionDescriptionAt,
   unionObjectBranchCountAt,
 } from "./schema-walk";
@@ -337,6 +338,72 @@ function emptyChildrenError(index: number, component: A2uiComponent): string | n
   return null;
 }
 
+/**
+ * Inline arrays where the component expects a data binding.
+ *
+ * The schema permits both shapes, so only the server can tell the model that
+ * inlining is the wrong one; the error names the component and the property so
+ * the single repair budget is enough to fix it.
+ */
+function inlineBindingErrors(index: number, component: A2uiComponent): string[] {
+  const lines: string[] = [];
+  for (const prop of dataBindingPropsFor(component.component)) {
+    const value = component[prop];
+    if (!Array.isArray(value)) continue;
+    lines.push(
+      `${where(index, component)}: ${prop} must be a binding, not an inline array — ` +
+        `write {"@path": "/datasets/<ref>/rows"} and put the rows in the data model`,
+    );
+  }
+  return lines;
+}
+
+/** Every string under a component that is a JSON pointer into the data model. */
+function pathsOf(value: unknown, out: string[], depth = 0): void {
+  if (depth > 8) return;
+  if (Array.isArray(value)) {
+    for (const entry of value) pathsOf(entry, out, depth + 1);
+    return;
+  }
+  if (!isRecord(value)) return;
+  const path = value["@path"];
+  if (typeof path === "string") out.push(path);
+  for (const entry of Object.values(value)) pathsOf(entry, out, depth + 1);
+}
+
+const DATASETS_PREFIX = "/datasets/";
+
+/**
+ * A `@path` under `/datasets/<key>/...` must name a key the session holds.
+ *
+ * RFC 6901 segments are unescaped before the lookup, matching the escaping
+ * `fallbackTableLayout` applies: a ref containing `/` or `~` would otherwise
+ * compare unequal to the stored key.
+ */
+function danglingPathErrors(
+  index: number,
+  component: A2uiComponent,
+  datasetKeys: readonly string[] | undefined,
+): string[] {
+  if (datasetKeys === undefined) return [];
+  const known = new Set(datasetKeys);
+  const paths: string[] = [];
+  pathsOf(component, paths);
+  const lines: string[] = [];
+  for (const path of paths) {
+    if (!path.startsWith(DATASETS_PREFIX)) continue;
+    const segment = path.slice(DATASETS_PREFIX.length).split("/")[0] ?? "";
+    const key = unescapeSegment(segment);
+    if (known.has(key)) continue;
+    const available = [...known].sort().join(", ") || "none";
+    lines.push(
+      `${where(index, component)}: @path "${path}" does not resolve — no dataset "${key}" ` +
+        `in this session (available: ${available}); bind a ref the digests list`,
+    );
+  }
+  return lines;
+}
+
 /** Depth-first cycle walk; returns the offending id paths in visit order. */
 function findCycles(ids: readonly string[], edges: ReadonlyMap<string, string[]>): string[][] {
   const cycles: string[][] = [];
@@ -374,6 +441,11 @@ function describeValue(value: unknown): string {
   return typeof value;
 }
 
+/** Dataset keys resolvable in the session; `undefined` skips the dangling-ref check. */
+export interface LayoutValidationOptions {
+  datasetKeys?: readonly string[];
+}
+
 /**
  * Validates a flat component list against the catalog (design §4.4).
  *
@@ -382,8 +454,20 @@ function describeValue(value: unknown): string {
  *
  * The input is typed, but it comes from a model: a non-object entry must produce
  * an error line, not a `TypeError`, so every entry is treated as unknown first.
+ *
+ * Two rules are structural rather than schema-deep:
+ *
+ * - a data-bearing property (`DataTable.rows` and anything shaped like it) must
+ *   be a `{"@path"}` binding, never an inline array. The schema accepts both, but
+ *   inlining rows means the row payload travels inside the component instead of
+ *   the data model, which is the one place the design forbids it.
+ * - every `@path` under `/datasets/` must name a dataset the session actually
+ *   holds; a dangling ref renders an empty surface with no error anywhere else.
  */
-export function validateLayout(components: readonly A2uiComponent[]): LayoutValidation {
+export function validateLayout(
+  components: readonly A2uiComponent[],
+  options: LayoutValidationOptions = {},
+): LayoutValidation {
   const errors: string[] = [];
 
   if (components.length === 0) {
@@ -439,6 +523,8 @@ export function validateLayout(components: readonly A2uiComponent[]): LayoutVali
     schemaLines.push(...schemaErrors(member.index, component));
     const empty = emptyChildrenError(member.index, component);
     if (empty !== null) schemaLines.push(empty);
+    schemaLines.push(...inlineBindingErrors(member.index, component));
+    schemaLines.push(...danglingPathErrors(member.index, component, options.datasetKeys));
   }
 
   // The graph checks are meaningless with a malformed envelope: a component with

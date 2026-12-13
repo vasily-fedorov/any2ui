@@ -338,6 +338,36 @@ function joinShapes(shapes: readonly string[]): string {
   return `${unique.slice(0, -1).join(", ")}, or ${unique[unique.length - 1]}`;
 }
 
+/**
+ * Component properties that are either an inline array or a `{"@path"}` binding.
+ *
+ * Found structurally, not by key name: a property qualifies when one resolved
+ * branch is an array schema and another is `common_types.json#/$defs/DataBinding`
+ * (or declares `{"@path"}` itself). `DataTable.rows` is the only such property in
+ * this catalog, but a component added later joins with no change here — and a
+ * property that is *only* an array (`columns`, `fields`) is not a data-bearing
+ * binding slot and is not reported.
+ */
+export function dataBindingPropsFor(componentName: string): string[] {
+  const root = lookup(["components", componentName], catalogDocument);
+  if (root === undefined) return [];
+  const properties = isRecord(root["properties"]) ? root["properties"] : {};
+  const out: string[] = [];
+  for (const [key, schema] of Object.entries(properties)) {
+    if (!isRecord(schema)) continue;
+    const branches = expansions({ schema, document: catalogDocument });
+    const arrayish = branches.some((branch) => branch.schema["type"] === "array");
+    const binding = branches.some((branch) => {
+      const ref = branch.schema["$ref"];
+      if (typeof ref === "string" && defNameOf(ref) === "DataBinding") return true;
+      const props = branch.schema["properties"];
+      return isRecord(props) && isRecord(props["@path"]);
+    });
+    if (arrayish && binding) out.push(key);
+  }
+  return out;
+}
+
 /** How a value inside an object template is shown: `"…"` for strings. */
 function templateValue(node: JsonSchema, document: JsonSchema, depth: number): string {
   const target = typeof node["$ref"] === "string" ? (deref(node["$ref"], document) ?? { schema: node, document }) : { schema: node, document };

@@ -31,7 +31,7 @@ export {
   groupMapFromProfile,
   renderTurnBlock,
 } from "./prompt/blocks";
-export type { BuildPromptInput, BuildPromptResult } from "./prompt/blocks";
+export type { BuildPromptInput, BuildPromptResult, HashedTool } from "./prompt/blocks";
 export { stableStringify } from "./prompt/serialize";
 export type { ResultDigest } from "./dataset/types";
 export { DEFAULT_SESSION_TTL_MS, createSessionStore } from "./session/store";
@@ -49,7 +49,7 @@ export {
 } from "./render/catalog";
 export type { CatalogDoc, CatalogValidationError, JsonSchema } from "./render/catalog";
 export { fallbackTableLayout, validateLayout } from "./render/layout";
-export type { LayoutValidation } from "./render/layout";
+export type { LayoutValidation, LayoutValidationOptions } from "./render/layout";
 export {
   DEFAULT_TIMEOUT_MS,
   TargetRequestError,
@@ -62,6 +62,7 @@ export { metricsPath, recordTurn } from "./metrics";
 export type { RenderMode, TurnMetric } from "./metrics";
 export { RENDER_LAYOUT_TOOL, runTurn, sessionDigests } from "./orchestrator/chat";
 export type {
+  DataNoticePart,
   LlmChatMessage,
   LlmEvent,
   LlmRequest,
@@ -84,9 +85,9 @@ export {
   withStreamUsage,
 } from "./llm/gateway";
 export type { GatewayConfig, ProviderFetch } from "./llm/gateway";
-export { HEALTH_NOT_DECLARED, checkHealth, healthPart } from "./target/health";
+export { HEALTH_NOT_DECLARED, HEALTH_TIMEOUT_MS, checkHealth, healthPart } from "./target/health";
 export type { HealthSnapshot } from "./target/health";
-export { chunkResponse, toUiChunks } from "./http/stream";
+export { chunkResponse, createChunkEmitter, streamResponse, toUiChunks } from "./http/stream";
 export type { ServerChunk, ServerDataTypes, ServerUIMessage, StreamResponse } from "./http/stream";
 export { actionOf, actionToTurn, mountAction } from "./http/action";
 export type { ActionEnvelope } from "./http/action";

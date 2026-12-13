@@ -1,38 +1,69 @@
 import type { Hono } from "hono";
-import type { ServerUIMessage } from "./stream";
-import { chunkResponse } from "./stream";
 import type { HttpEnv } from "./context";
-import { collectTurn, healthPart, jsonError, refreshHealth, turnMessages } from "./context";
+import { jsonError, openTurn, parseTurnMessages } from "./context";
+import { streamResponse } from "./stream";
 
 /** `POST /api/chat` body, in AI SDK UI message form. */
 export interface ChatRequestBody {
   sessionId: string;
-  targetId?: string;
-  messages: ServerUIMessage[];
+  messages: unknown;
+}
+
+interface ChatBody {
+  sessionId: string;
+  messages: { role: "user" | "assistant"; text: string }[];
+}
+
+/**
+ * Validates the request body, naming the first problem.
+ *
+ * `targetId` is rejected rather than honoured: switching targets is a session
+ * concern (the session-config endpoint), and silently mixing targets in a chat
+ * body would retarget an open session behind the client's back.
+ */
+function parseChatBody(value: unknown): { ok: true; body: ChatBody } | { ok: false; error: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, error: "body must be a JSON object: { sessionId, messages }" };
+  }
+  const record = value as Record<string, unknown>;
+  if (record["targetId"] !== undefined) {
+    return {
+      ok: false,
+      error:
+        'body must not carry "targetId": a session keeps one target, and switching it belongs ' +
+        "to the session-config endpoint, not to a chat turn",
+    };
+  }
+  if (typeof record["sessionId"] !== "string" || record["sessionId"].length === 0) {
+    return { ok: false, error: '"sessionId" must be a non-empty string' };
+  }
+  const parsed = parseTurnMessages(record["messages"]);
+  if (!parsed.ok) return parsed;
+  return { ok: true, body: { sessionId: record["sessionId"], messages: parsed.messages } };
 }
 
 /**
  * Registers `POST /api/chat`.
  *
- * A brand-new session gets a `data-health` part before the turn's chunks: that
- * is the "on session load" case. An established session's turn carries no health
- * probe — a network round trip per message buys nothing the client cannot get
- * from `GET /api/session`.
+ * The response starts before the turn does: `streamResponse` drains the turn's
+ * live generator, so the first text delta reaches the client while later steps
+ * are still running. A brand-new session gets a `data-health` part first (the
+ * "on session load" case); an established session's turn carries no health probe.
  */
 export function mountChat(app: Hono, env: HttpEnv): void {
   app.post("/api/chat", async (c) => {
-    let body: ChatRequestBody;
+    let raw: unknown;
     try {
-      body = (await c.req.json()) as ChatRequestBody;
+      raw = await c.req.json();
     } catch {
       return jsonError(c, 400, "body must be JSON: { sessionId, messages }");
     }
-    if (typeof body.sessionId !== "string" || !Array.isArray(body.messages)) {
-      return jsonError(c, 400, "body must be JSON: { sessionId, messages }");
-    }
+    const parsed = parseChatBody(raw);
+    if (!parsed.ok) return jsonError(c, 400, parsed.error);
+    const { sessionId, messages } = parsed.body;
 
-    const existing = env.sessions.get(body.sessionId);
-    const targetId = body.targetId ?? existing?.targetId ?? env.deps.defaultTargetId ?? "petstore";
+    const existing = env.sessions.get(sessionId);
+    const targetId = existing?.targetId ?? env.deps.defaultTargetId ?? "petstore";
     let bundle: Awaited<ReturnType<HttpEnv["deps"]["target"]>>;
     try {
       bundle = await env.deps.target(targetId);
@@ -41,9 +72,7 @@ export function mountChat(app: Hono, env: HttpEnv): void {
     }
 
     const isNew = existing === undefined;
-    const session = env.sessions.getOrCreate(body.sessionId, bundle.config.id);
-    const chunks = await collectTurn(env, session, bundle, turnMessages(body.messages));
-    const out = isNew ? [healthPart(await refreshHealth(env, session, bundle)), ...chunks] : chunks;
-    return chunkResponse(out);
+    const session = env.sessions.getOrCreate(sessionId, bundle.config.id);
+    return streamResponse(openTurn(env, session, bundle, messages, { health: isNew }));
   });
 }
