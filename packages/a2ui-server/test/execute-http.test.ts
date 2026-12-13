@@ -426,7 +426,7 @@ describe("POST /api/execute", () => {
   });
 });
 
-describe("POST /api/undo", () => {
+describe("POST /api/execute/:proposalId/undo", () => {
   test("a successful undo answers 200 with the message", async () => {
     const sessions = createSessionStore();
     const s = sessions.getOrCreate("s1", "orders");
@@ -450,8 +450,8 @@ describe("POST /api/undo", () => {
     expect(executed.status).toBe(200);
 
     const undone = await app.request(
-      "/api/undo",
-      post({ sessionId: "s1", proposalId: composed.proposal.id }),
+      `/api/execute/${composed.proposal.id}/undo`,
+      post({ sessionId: "s1" }),
     );
     expect(undone.status).toBe(200);
     const body = (await undone.json()) as Record<string, unknown>;
@@ -485,8 +485,8 @@ describe("POST /api/undo", () => {
       deps(sessions, fetchImpl, { now: () => 1_700_000_000_000 + 60_000 }),
     );
     const undone = await lateApp.request(
-      "/api/undo",
-      post({ sessionId: "s1", proposalId: composed.proposal.id }),
+      `/api/execute/${composed.proposal.id}/undo`,
+      post({ sessionId: "s1" }),
     );
     expect(undone.status).toBe(409);
     const body = (await undone.json()) as Record<string, unknown>;
@@ -499,9 +499,44 @@ describe("POST /api/undo", () => {
     sessions.getOrCreate("s1", "orders");
     const app = createServer(deps(sessions, mockFetch(createApp())));
     const res = await app.request(
-      "/api/undo",
-      post({ sessionId: "s1", proposalId: "p-x", targetId: "petstore" }),
+      "/api/execute/p-x/undo",
+      post({ sessionId: "s1", targetId: "petstore" }),
     );
     expect(res.status).toBe(400);
+  });
+
+  test("an id this session never composed is 404, not a conflict", async () => {
+    const sessions = createSessionStore();
+    sessions.getOrCreate("s1", "orders");
+    const app = createServer(deps(sessions, mockFetch(createApp())));
+    const res = await app.request("/api/execute/p-never/undo", post({ sessionId: "s1" }));
+    expect(res.status).toBe(404);
+    expect(String(((await res.json()) as Record<string, unknown>)["error"])).toContain("p-never");
+  });
+
+  test("a body proposalId that disagrees with the path is refused, not silently outranked", async () => {
+    const sessions = createSessionStore();
+    sessions.getOrCreate("s1", "orders");
+    const app = createServer(deps(sessions, mockFetch(createApp())));
+    const res = await app.request(
+      "/api/execute/p-path/undo",
+      post({ sessionId: "s1", proposalId: "p-body" }),
+    );
+    expect(res.status).toBe(400);
+    const error = String(((await res.json()) as Record<string, unknown>)["error"]);
+    expect(error).toContain("p-body");
+    expect(error).toContain("p-path");
+  });
+
+  test("values are refused: the compensation body is the recorded diff", async () => {
+    const sessions = createSessionStore();
+    sessions.getOrCreate("s1", "orders");
+    const app = createServer(deps(sessions, mockFetch(createApp())));
+    const res = await app.request(
+      "/api/execute/p-x/undo",
+      post({ sessionId: "s1", values: { status: "shipped" } }),
+    );
+    expect(res.status).toBe(400);
+    expect(String(((await res.json()) as Record<string, unknown>)["error"])).toContain("values");
   });
 });
