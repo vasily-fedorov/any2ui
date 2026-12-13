@@ -248,11 +248,16 @@ const CUSTOM_COMPONENTS: Record<string, JsonSchema> = {
  * while claiming the local `catalogId` would leave the two disagreeing and the
  * refs pointing at a URL the client never sees.
  */
+const mergedComponents: Record<string, JsonSchema> = {
+  ...basicCatalogData.components,
+  ...CUSTOM_COMPONENTS,
+};
+
 const catalogSchema: JsonSchema = {
   ...basicCatalogData,
   $id: CATALOG_ID,
   catalogId: CATALOG_ID,
-  components: { ...basicCatalogData.components, ...CUSTOM_COMPONENTS },
+  components: mergedComponents,
 };
 
 /**
@@ -278,17 +283,38 @@ const COMMON_TYPES_ID = siblingId(CATALOG_ID, "common_types.json");
 const commonTypesSchema: JsonSchema = { ...commonTypesData, $id: COMMON_TYPES_ID };
 
 /**
+ * The merged schema documents, by the file name a relative `$ref` uses.
+ *
+ * `schema-walk.ts` resolves refs against these instead of against ajv, so it
+ * sees exactly the component map the validators were compiled from — custom
+ * components included. Exported as the same object ajv registers, not a copy:
+ * a second spread would be a drift risk.
+ */
+export const catalogDocument: JsonSchema = catalogSchema;
+export const commonTypesDocument: JsonSchema = commonTypesSchema;
+
+/**
  * Ajv, draft 2020-12 (both vendored files declare that `$schema`).
  *
  * `strict: false` because the catalog carries A2UI's own root keywords
  * (`protocolVersion`, `catalogId`, `instructions`) which are not JSON Schema
- * keywords; strict mode rejects them as unknown. Formats are registered
- * explicitly: the catalog constrains `min`/`max` in `DateTimeInput` with
- * `format: date|time|date-time`, and without them ajv ignores those constraints
- * with a warning and silently accepts any string.
+ * keywords; strict mode rejects them as unknown.
+ *
+ * Formats are registered explicitly: the catalog constrains `min`/`max` in
+ * `DateTimeInput` with `format: date|time|date-time`, and without them ajv
+ * ignores those constraints with a warning and silently accepts any string.
+ *
+ * `time` and `date-time` use ajv-formats' `iso-time` / `iso-date-time` modes,
+ * which make the timezone offset optional. RFC 3339 requires an offset, but the
+ * catalog's own description says only "ISO 8601", which permits a local time —
+ * and a model writing `min: "13:45:00"` for a time picker is doing the right
+ * thing. Rejecting it forced a `Z` that means something different. `date` stays
+ * strict: a calendar date has no offset to omit.
  */
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 addFormats(ajv);
+ajv.addFormat("time", addFormats.get("iso-time"));
+ajv.addFormat("date-time", addFormats.get("iso-date-time"));
 ajv.addSchema(commonTypesSchema);
 ajv.addSchema(catalogSchema);
 
@@ -300,7 +326,7 @@ ajv.addSchema(catalogSchema);
 export const catalog: CatalogDoc = {
   catalogId: CATALOG_ID,
   protocolVersion: "1.0",
-  components: { ...basicCatalogData.components, ...CUSTOM_COMPONENTS },
+  components: mergedComponents,
   functions: {},
 };
 
@@ -325,7 +351,7 @@ export const catalogComponentNames: readonly string[] = Object.keys(catalog.comp
 /**
  * One-line purposes for the components that carry no `description` upstream.
  *
- * Thirteen of the eighteen basic schemas are undescribed, so a summary derived
+ * Fifteen of the eighteen basic schemas are undescribed, so a summary derived
  * from `description` alone would be blank for most of the catalog. These are
  * curated, not generated, and must stay a pure function of the name.
  */

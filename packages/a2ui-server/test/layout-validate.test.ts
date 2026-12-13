@@ -13,6 +13,7 @@ import {
   componentValidator,
 } from "../src/render/catalog";
 import { fallbackTableLayout, validateLayout } from "../src/render/layout";
+import { childSlotsFor } from "../src/render/schema-walk";
 import basicCatalogData from "../src/render/data/basic-catalog.json" with { type: "json" };
 import commonTypesData from "../src/render/data/common-types.json" with { type: "json" };
 
@@ -94,12 +95,14 @@ describe("validateLayout error messages", () => {
   });
 
   test("a numeric Text fails with a type instruction", () => {
-    const r = validateLayout([{ id: "t", component: "Text", text: 5 }]);
+    const r = validateLayout([{ id: "root", component: "Text", text: 5 }]);
     expect(r.ok).toBe(false);
     if (r.ok) throw new Error("expected failure");
-    expect(r.errors[0]).toContain("components[0] (t)");
+    expect(r.errors[0]).toContain("components[0] (root)");
     expect(r.errors.join()).toContain("text");
-    expect(r.errors.join()).toContain("must be string");
+    expect(r.errors.join()).toContain(
+      'must be a string, a {"@path"} binding, or a {"@call"} function call',
+    );
   });
 
   test("a wrong component const fails the schema", () => {
@@ -148,7 +151,7 @@ describe("validateLayout error messages", () => {
 
   test("single-child properties count as references, so their targets are not roots", () => {
     const r = validateLayout([
-      { id: "card", component: "Card", child: "t" },
+      { id: "root", component: "Card", child: "t" },
       { id: "t", component: "Text", text: "hi" },
     ]);
     expect(r.ok).toBe(true);
@@ -162,7 +165,6 @@ describe("validateLayout error messages", () => {
     if (r.ok) throw new Error("expected failure");
     expect(r.errors.join()).toContain('tabs[0].child references unknown component "ghost"');
   });
-
   test("a dynamic list template's componentId is a reference, not a root", () => {
     const r = validateLayout([
       { id: "root", component: "List", children: { componentId: "item", path: "/pets" } },
@@ -173,6 +175,342 @@ describe("validateLayout error messages", () => {
 
   test("an empty layout fails", () => {
     const r = validateLayout([]);
+    expect(r.ok).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, Important 1: child edges come from the component's schema, not
+// from a key name, so payload that happens to be called `child` is not an edge.
+// ---------------------------------------------------------------------------
+
+describe("schema-driven child references", () => {
+  test("a DataTable whose rows carry child/children/content keys passes", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "id", label: "ID" }],
+        rows: [
+          { id: 1, children: ["org-a", "org-b"], child: "someone", content: "cms body" },
+        ],
+      },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("a DataTable over a @path binding is untouched by row payload", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "DataTable",
+        columns: [{ key: "name", label: "Name" }],
+        rows: { "@path": "/datasets/orgs/rows" },
+      },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("a FormCard field default carrying child passes", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "FormCard",
+        fields: [
+          {
+            name: "parent",
+            label: "Parent",
+            type: "select",
+            default: { child: "not-a-component", children: ["nor-this"] },
+          },
+        ],
+        submitAction: { event: "submit_form", proposalId: "p1" },
+      },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("RecordCard section fields carrying child pass", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "RecordCard",
+        title: "Org",
+        fields: [{ label: "Name", value: "Acme" }],
+        sections: [{ title: "Extra", fields: [{ child: "payload-not-edge" }] }],
+      },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("an Action event context carrying child/children is payload", () => {
+    const r = validateLayout([
+      { id: "root", component: "Column", children: ["b"] },
+      {
+        id: "b",
+        component: "Button",
+        child: "t",
+        action: { event: { name: "go", context: { child: "x", children: ["y"] } } },
+      },
+      { id: "t", component: "Text", text: "Go" },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("RecordCard.actions is still a real reference and rejects an unknown id", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "RecordCard",
+        title: "Pet 7",
+        fields: [{ label: "Name", value: "doggie" }],
+        actions: ["ghost"],
+      },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): actions[0] references unknown component "ghost"; ' +
+        "every child id must match a component's id",
+    ]);
+  });
+
+  test("Column.children missing an id is still rejected", () => {
+    const r = validateLayout([
+      { id: "root", component: "Column", children: ["ok", "row9"] },
+      { id: "ok", component: "Text", text: "fine" },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): children[1] references unknown component "row9"; ' +
+        "every child id must match a component's id",
+    ]);
+  });
+
+  test("every catalog component's child slots match the catalog, not a key list", () => {
+    const slots = Object.fromEntries(
+      catalogComponentNames.map((name) => [
+        name,
+        childSlotsFor(name).map((slot) => `${slot.path.join(".")}:${slot.kind}`),
+      ]),
+    );
+    expect(slots).toEqual({
+      AudioPlayer: [],
+      Button: ["child:single"],
+      Card: ["child:single"],
+      CheckBox: [],
+      ChoicePicker: [],
+      Column: ["children:list"],
+      ConfirmCard: [],
+      DataTable: [],
+      DateTimeInput: [],
+      Divider: [],
+      FormCard: [],
+      HealthCard: [],
+      Icon: [],
+      Image: [],
+      List: ["children:list"],
+      Modal: ["trigger:single", "content:single"],
+      RecordCard: ["actions:list"],
+      Row: ["children:list"],
+      Slider: [],
+      Tabs: ["tabs.*.child:single"],
+      Text: [],
+      TextField: [],
+      Video: [],
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, Important 2: the envelope is checked explicitly, and a
+// non-object entry is an error line rather than a TypeError.
+// ---------------------------------------------------------------------------
+
+describe("envelope validation", () => {
+  test("a missing id is rejected with an actionable line", () => {
+    const r = validateLayout([{ component: "Text", text: "hi" }] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0]: "id" must be a non-empty string (each component needs a unique id)',
+    ]);
+  });
+
+  test("a numeric id is rejected", () => {
+    const r = validateLayout([{ id: 7, component: "Text", text: "hi" }] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain('"id" must be a non-empty string');
+  });
+
+  test("an empty-string id is rejected", () => {
+    const r = validateLayout([{ id: "", component: "Text", text: "hi" }]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain('"id" must be a non-empty string');
+  });
+
+  test("a missing component name is rejected", () => {
+    const r = validateLayout([{ id: "root" }] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0]: "component" must be a non-empty string naming a catalog component',
+    ]);
+  });
+
+  test("[null] returns an error rather than throwing", () => {
+    const r = validateLayout([null] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0]: must be an object, found null; each component is ' +
+        '{"id", "component", ...properties}',
+    ]);
+  });
+
+  test("a string entry returns an error rather than throwing", () => {
+    const r = validateLayout(["Text"] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain("must be an object, found string");
+  });
+
+  test("a number entry returns an error rather than throwing", () => {
+    const r = validateLayout([3] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain("must be an object, found number");
+  });
+
+  test("a broken envelope does not fabricate a root-count error", () => {
+    const r = validateLayout([{ component: "Text", text: "hi" }] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).not.toContain("root components");
+  });
+
+  test("a schema error on a well-formed entry is still reported beside a broken one", () => {
+    const r = validateLayout([
+      { id: "root", component: "DataTable", columns: [] },
+      { component: "Text", text: "hi" },
+    ] as unknown as A2uiComponent[]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    const joined = r.errors.join("\n");
+    expect(joined).toContain('components[0] (root): missing required property "rows"');
+    expect(joined).toContain('components[1]: "id" must be a non-empty string');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, Important 3: the root's id must be "root".
+// ---------------------------------------------------------------------------
+
+describe("root id", () => {
+  test('a layout rooted at "main" is rejected with a rename instruction', () => {
+    const r = validateLayout([{ id: "main", component: "Text", text: "x" }]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'layout root must have id "root", found "main" — rename the top component to "root"',
+    ]);
+  });
+
+  test('a layout rooted at "root" passes', () => {
+    expect(validateLayout([{ id: "root", component: "Text", text: "x" }])).toEqual({ ok: true });
+  });
+
+  test("a nested component named root does not satisfy the rule", () => {
+    const r = validateLayout([
+      { id: "main", component: "Column", children: ["root"] },
+      { id: "root", component: "Text", text: "x" },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain('layout root must have id "root", found "main"');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1, minors 1 and 2: one line per failed union, and actionable
+// format errors.
+// ---------------------------------------------------------------------------
+
+describe("schema error wording", () => {
+  test("a failed union collapses to one line naming the accepted shapes", () => {
+    const r = validateLayout([{ id: "root", component: "Text", text: 5 }]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[0] (root): text: must be a string, a {"@path"} binding, or a ' +
+        '{"@call"} function call',
+    ]);
+    expect(r.errors.join()).not.toContain("must be object");
+  });
+
+  test("a nested union in a custom component collapses the same way", () => {
+    const r = validateLayout([
+      { id: "root", component: "DataTable", columns: [{ key: "id", label: "ID" }], rows: 5 },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join()).toContain("rows: must be an array of objects or {\"@path\": \"…\"}");
+    expect(r.errors.join()).not.toContain("must match exactly one allowed shape");
+  });
+
+  test("protocol envelope keys are never reported as unexpected properties", () => {
+    const r = validateLayout([
+      {
+        id: "root",
+        component: "Tabs",
+        tabs: [{ title: "One", child: "t" }],
+        "@catalogId": "https://a2ui.local/catalogs/a2ui/v1/catalog.json",
+        "@accessibility": { label: "Tabs" },
+      },
+      { id: "t", component: "Text", text: "hi" },
+    ]);
+    expect(r.ok).toBe(true);
+  });
+
+  test("a timezone-less time is accepted, per the schema's ISO 8601 wording", () => {
+    const r = validateLayout([
+      { id: "root", component: "Column", children: ["d"] },
+      { id: "d", component: "DateTimeInput", value: "", enableTime: true, min: "13:45:00" },
+    ]);
+    expect(r).toEqual({ ok: true });
+  });
+
+  test("a timezone-less date-time is accepted and a Z-suffixed one still is", () => {
+    for (const min of ["2026-01-02T13:45:00", "2026-01-02T13:45:00Z"]) {
+      const r = validateLayout([
+        { id: "root", component: "Column", children: ["d"] },
+        { id: "d", component: "DateTimeInput", value: "", min },
+      ]);
+      expect(r).toEqual({ ok: true });
+    }
+  });
+
+  test("an unparseable min is rejected and the line names the accepted formats", () => {
+    const r = validateLayout([
+      { id: "root", component: "Column", children: ["d"] },
+      { id: "d", component: "DateTimeInput", value: "", min: "tomorrow" },
+    ]);
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors).toEqual([
+      'components[1] (d): min: must be an ISO 8601 date, an ISO 8601 time, or an ' +
+        'ISO 8601 date-time (e.g. "2026-01-02", "13:45:00", "2026-01-02T13:45:00")',
+    ]);
+  });
+
+  test("an out-of-range time is still rejected", () => {
+    const r = validateLayout([
+      { id: "root", component: "Column", children: ["d"] },
+      { id: "d", component: "DateTimeInput", value: "", min: "25:00:00" },
+    ]);
     expect(r.ok).toBe(false);
   });
 });
@@ -452,6 +790,20 @@ describe("fallbackTableLayout", () => {
   test("survives a digest with no fields", () => {
     const layout = fallbackTableLayout({ ...digest, fields: [] });
     expect(validateLayout(layout)).toEqual({ ok: true });
+  });
+
+  test("escapes a ref containing a slash per RFC 6901", () => {
+    const [table] = fallbackTableLayout({ ...digest, ref: "result/GetPet:7" });
+    expect(table?.["rows"]).toEqual({ "@path": "/datasets/result~1GetPet:7/rows" });
+  });
+
+  test("escapes a ref containing a tilde per RFC 6901", () => {
+    const [table] = fallbackTableLayout({ ...digest, ref: "result~GetPet:7" });
+    expect(table?.["rows"]).toEqual({ "@path": "/datasets/result~0GetPet:7/rows" });
+  });
+
+  test("a slash-bearing ref still produces a validating layout", () => {
+    expect(validateLayout(fallbackTableLayout({ ...digest, ref: "a/b~c" }))).toEqual({ ok: true });
   });
 });
 
