@@ -1,0 +1,16 @@
+{"q":"покажи всех питомцев со статусом available","expect":"findPetsByStatus","note":"status filter is the only read that returns a status-selected list"}
+{"q":"найди питомцев с тегом tag1","expect":"findPetsByTags","note":"tags, not status; findPetsByStatus is the near twin"}
+{"q":"покажи карточку питомца с номером 10","expect":"getPetById","note":"single pet by id, not a filtered list"}
+{"q":"заведи нового питомца по имени Барсик","expect":"addPet"}
+{"q":"полностью обнови данные уже существующего питомца","expect":"updatePet","note":"full body update; updatePetWithForm is the form-shaped near twin"}
+{"q":"обнови через форму имя и статус питомца с id 4","expect":"updatePetWithForm","note":"form update is the deliberate discriminator against updatePet"}
+{"q":"убери питомца с идентификатором 7 из магазина","expect":"deletePet"}
+{"q":"загрузи фотографию для питомца с id 3","expect":"uploadFile"}
+{"q":"оформи новый заказ на покупку питомца","expect":"placeOrder"}
+{"q":"покажи заказ по номеру 5","expect":"getOrderById","note":"an order, not a pet; the only getBy-id read for orders"}
+{"q":"отмени заказ номер 5","expect":"deleteOrder","note":"order delete; deletePet is the twin with a different id"}
+{"q":"сколько питомцев сейчас в каждом статусе","expect":"getInventory"}
+{"q":"зарегистрируй нового пользователя","expect":"createUser"}
+{"q":"покажи профиль пользователя alice","expect":"getUserByName"}
+{"q":"измени почту пользователя alice","expect":"updateUser"}
+{"q":"войди в систему под пользователем alice","expect":"loginUser","note":"login reads credentials; getUserByName only reads the profile"}

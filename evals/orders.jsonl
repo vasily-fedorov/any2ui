@@ -1,0 +1,8 @@
+{"q":"покажи последние заказы","expect":"ListOrders"}
+{"q":"покажи только доставленные заказы","expect":"ListOrders","note":"status filter narrows the list; there is no separate status endpoint"}
+{"q":"покажи заказ o-delivered","expect":"GetOrder","note":"one order by id, not the collection"}
+{"q":"поставь заказу o-pending статус shipped","expect":"UpdateOrder"}
+{"q":"добавь заметку к заказу o-delivered","expect":"UpdateOrder","note":"note is an UpdateOrder field, not a separate operation"}
+{"q":"оформи возврат по заказу o-delivered","expect":"CreateRefund"}
+{"q":"покажи все возвраты","expect":"ListRefunds"}
+{"q":"покажи возвраты только по заказу o-delivered","expect":"ListRefunds","note":"orderId filter, not the refunds collection without a filter"}
