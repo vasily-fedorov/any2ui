@@ -62,8 +62,10 @@ server checks them against the stored order rather than trusting them.
 ## ETag
 
 Format `"<id>-v<n>"`, quoted and strong, for example `"o-delivered-v1"`.
-Every successful read and every mutating response returns the current value
-both as `order.etag` in the body and as the `ETag` response header.
+`GET /orders/{id}` and every mutating response return the current value both as
+`order.etag` in the body and as the `ETag` response header. `GET /orders` is a
+collection: it returns each row's `etag` in the body and no `ETag` header, since
+one header cannot describe twelve representations.
 
 `PATCH` bumps `n` by one. A refund also bumps `n`, because it sets `refund_id`
 and therefore changes the representation.
