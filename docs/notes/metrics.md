@@ -34,6 +34,15 @@ to what actually changed (the per-turn block D and the fresh tool result). Both
 lines carry the same `prefixHash`, which is the state the cache key is supposed to
 have across turns, so the ratio is evidence about the cache and not about luck.
 
+Turn 1 is **not** a cold start, and the numbers above would be misread as one:
+`var/metrics.jsonl` already held 65 lines with this same `prefixHash` and non-zero
+usage from earlier sessions (the most recent roughly an hour before, ~20.5k hits),
+so the provider still had the prefix from those runs. What this run proves is the
+narrower and more useful thing — that an unchanged prefix keeps being served while
+the variable tail is what gets charged — not how expensive a genuinely first
+request is. To measure a cold start, clear the provider's cache or change the
+prefix (a new model, profile or catalog) first, and expect `cacheHitTokens: 0`.
+
 ## Field glossary
 
 - `ts` — when the turn finished; `totalMs` is measured from the same clock.
