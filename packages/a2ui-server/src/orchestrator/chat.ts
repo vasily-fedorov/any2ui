@@ -553,6 +553,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       }
       const validation = validateLayout(parsed.value, {
         datasetKeys: [...ctx.session.datasets.keys()],
+        proposalIds: [...ctx.session.proposals.keys()],
       });
       if (validation.ok) return { content: "layout accepted", layout: parsed.value };
       if (layoutRetries < MAX_LAYOUT_RETRIES) {

@@ -136,13 +136,17 @@ function widenType(base: Record<string, unknown>, others: readonly Record<string
  * - `from` — parameter name to dataset key, so a write can reuse a value the
  *   user already picked instead of retyping it.
  * - `overrides` — the request body properties, present only when the operation
- *   declares a JSON body.
+ *   declares a JSON body. Deliberately **no `required`**: a write call may omit
+ *   required body fields, and compose turns those into `userFields` for the
+ *   FormCard (design §6.3). Requiring them here made the model drop the tool
+ *   call and invent a `proposalId` out of the operation name.
  * - `userFields` — body fields the human still has to fill in.
  *
  * `from` and `userFields` are declared unconditionally: they are meaningful for
  * a read (sourcing a filter) as well as a write, and an executor that cannot see
- * them must reject a valid call. `required` is only emitted when non-empty so an
- * operation with no mandatory input carries no dangling empty array.
+ * them must reject a valid call. `required` is only emitted on `params` when
+ * non-empty so an operation with no mandatory path/query input carries no
+ * dangling empty array.
  */
 export function parametersJsonSchemaFor(operation: OperationDescriptor): Record<string, unknown> {
   const declared = operation.parameters.filter(
@@ -197,7 +201,6 @@ export function parametersJsonSchemaFor(operation: OperationDescriptor): Record<
     properties["overrides"] = {
       type: "object",
       properties: body.properties,
-      ...(body.required.length > 0 ? { required: body.required } : {}),
       additionalProperties: true,
     };
     properties["userFields"] = { type: "array", items: { type: "string" } };

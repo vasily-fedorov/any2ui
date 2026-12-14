@@ -118,6 +118,60 @@ function undoAvailableFor(proposal: Proposal, result: unknown): boolean {
 }
 
 /**
+ * The body schema's `properties` for one operation, or an empty record.
+ *
+ * `bodySchema.properties` is `unknown` on the descriptor; callers index it only
+ * after this narrowing, so a malformed schema degrades to "no property declares
+ * a type" rather than throwing.
+ */
+function bodyPropertiesOf(op: OperationDescriptor): Record<string, unknown> {
+  const schema = op.bodySchema;
+  if (schema === undefined) return {};
+  return isRecord(schema.properties) ? schema.properties : {};
+}
+
+/**
+ * One `values` entry coerced to the type its body property declares.
+ *
+ * The FormCard has one control per field type, and the shapes do not line up for
+ * every schema: an `array of string` field (`photoUrls` on petstore's `Pet`) is a
+ * single text input, and a `number` control can still yield a string. Without
+ * this the wire body carried `"photoUrls": "url1"` and Ajv refused it with
+ * `must be array` — a validation error no human could fix from the form, because
+ * the form never had a way to produce an array.
+ *
+ * Deliberately narrow: only the two unambiguous conversions happen here. An
+ * object or a nested array is left exactly as sent, so a value the schema does
+ * not explain still fails validation with its own message instead of being
+ * silently reshaped.
+ */
+export function coerceFormValue(schema: unknown, value: unknown): unknown {
+  if (!isRecord(schema)) return value;
+  const type = schema["type"];
+
+  if (type === "array" && typeof value === "string") {
+    const separator = value.includes("\n") ? /\r?\n/ : /,/;
+    const items = value
+      .split(separator)
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    const itemSchema = schema["items"];
+    return items.map((entry) => coerceFormValue(itemSchema, entry));
+  }
+
+  if ((type === "number" || type === "integer") && typeof value === "string") {
+    if (value.trim().length === 0) return value;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return value;
+    return type === "integer" ? Math.trunc(parsed) : parsed;
+  }
+
+  if (type === "boolean" && (value === "true" || value === "false")) return value === "true";
+
+  return value;
+}
+
+/**
  * Executes a confirmed proposal.
  *
  * `values` is merged into a copy of the frozen body, never into the stored one: the
@@ -169,7 +223,8 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
     };
   }
 
-  const bodyProperties = new Set(Object.keys(op.bodySchema?.properties ?? {}));
+  const schemaProperties = bodyPropertiesOf(op);
+  const bodyProperties = new Set(Object.keys(schemaProperties));
   for (const name of Object.keys(values)) {
     if (!proposal.userFields.includes(name) || !bodyProperties.has(name)) {
       const accepted = proposal.userFields.length === 0 ? "none" : proposal.userFields.join(", ");
@@ -181,7 +236,11 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
     }
   }
 
-  const body = { ...(isRecord(proposal.body) ? deepCopy(proposal.body) : {}), ...values };
+  const filled: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values)) {
+    filled[name] = coerceFormValue(schemaProperties[name], value);
+  }
+  const body = { ...(isRecord(proposal.body) ? deepCopy(proposal.body) : {}), ...filled };
 
   const validator = bodyValidatorFor(op);
   if (validator !== null && !validator(body)) {

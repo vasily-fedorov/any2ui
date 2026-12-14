@@ -186,7 +186,7 @@ describe("parametersJsonSchemaFor", () => {
     expect(params["required"]).toEqual(["petId"]);
   });
 
-  test("тело операции становится overrides с required", () => {
+  test("тело операции становится overrides без required — недостающие поля уходят в FormCard", () => {
     const schema = parametersJsonSchemaFor(
       op({
         id: "AddPet",
@@ -198,7 +198,11 @@ describe("parametersJsonSchemaFor", () => {
     const overrides = (schema["properties"] as Record<string, Record<string, unknown>>)[
       "overrides"
     ]!;
-    expect(overrides["required"]).toEqual(["name"]);
+    // Design §6.3: a write call may arrive with required body fields omitted;
+    // compose turns those into `userFields` and the UI collects them in a
+    // FormCard. Requiring them in the tool schema made the model skip the tool
+    // call entirely (live turn t16/4 rendered a FormCard with proposalId "addPet").
+    expect(overrides["required"]).toBeUndefined();
     expect(Object.keys(overrides["properties"] as Record<string, unknown>)).toEqual(["name"]);
   });
 

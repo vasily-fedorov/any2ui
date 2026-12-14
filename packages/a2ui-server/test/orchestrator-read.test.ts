@@ -1047,3 +1047,103 @@ describe("process progress", () => {
     expect(goals(h).data.goals).toEqual([{ id: "pets", label: "Pets", kind: "group" }]);
   });
 });
+
+describe("write cards must cite a composed proposal", () => {
+  function formArgs(proposalId: string): Record<string, unknown> {
+    return {
+      components: [
+        {
+          id: "root",
+          component: "FormCard",
+          fields: [{ name: "name", label: "Name", type: "text" }],
+          submitAction: { event: "submit", proposalId },
+        },
+      ],
+    };
+  }
+
+  test("an invented proposalId is rejected and the retry names the composed ids", async () => {
+    const h = await collect([
+      [
+        { type: "tool-call", id: "c1", name: "GetPets", args: {} },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        { type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: formArgs("addPet") },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        { type: "tool-call", id: "c3", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS },
+        { type: "finish", usage: USAGE },
+      ],
+    ]);
+
+    expect(h.requests).toHaveLength(3);
+    const rejection = h.requests[2]?.messages.filter((message) => message.role === "tool").at(-1);
+    const text = rejection?.role === "tool" ? rejection.content : "";
+    expect(text).toContain('submitAction.proposalId names proposal "addPet"');
+    expect(text).toContain("available: none");
+    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
+    expect(metric["validationRetries"]).toBe(1);
+    expect(metric["fallback"]).toBe(false);
+    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("DataTable");
+  });
+
+  test("a FormCard naming the composed proposal passes", async () => {
+    const createPet = op({
+      id: "CreatePet",
+      method: "POST",
+      path: "/pets",
+      effect: "create",
+      bodySchema: {
+        required: ["name"],
+        properties: {
+          name: { type: "string" },
+          photoUrls: { type: "array", items: { type: "string" } },
+        },
+      },
+    });
+    const session = createSessionStore().getOrCreate("s1", "petstore");
+    const NOW = 1_700_000_000_000;
+    const script = scriptedLlm([
+      [
+        {
+          type: "tool-call",
+          id: "c1",
+          name: "CreatePet",
+          args: { userFields: ["name", "photoUrls"] },
+        },
+        { type: "finish", usage: USAGE },
+      ],
+      [
+        {
+          type: "tool-call",
+          id: "c2",
+          name: RENDER_LAYOUT_TOOL,
+          args: formArgs("p-CreatePet-loyw3v28"),
+        },
+        { type: "finish", usage: USAGE },
+      ],
+    ]);
+
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of runTurn({
+      session,
+      config: CONFIG,
+      processes: [],
+      operations: [createPet],
+      messages: [{ role: "user", text: "add a pet" }],
+      model: "render-model",
+      llmClient: script.llm,
+      metricSink: () => {},
+      now: () => NOW,
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(session.proposals.has("p-CreatePet-loyw3v28")).toBe(true);
+    const surface = surfaceParts(chunks).find((part) => part.id === "main")!.json;
+    expect(surface).toContain("FormCard");
+    expect(surface).toContain("p-CreatePet-loyw3v28");
+  });
+});

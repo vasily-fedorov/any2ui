@@ -949,6 +949,47 @@ describe("custom components", () => {
   });
 });
 
+describe("proposal ids must name a composed proposal", () => {
+  const FORM = {
+    id: "root",
+    component: "FormCard",
+    fields: [{ name: "name", label: "Name", type: "text" }],
+    submitAction: { event: "submit", proposalId: "addPet" },
+  };
+
+  test("a FormCard naming a proposal the session does not hold is rejected", () => {
+    const r = validateLayout([FORM], { proposalIds: [] });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    const joined = r.errors.join("\n");
+    expect(joined).toContain('submitAction.proposalId names proposal "addPet"');
+    expect(joined).toContain("not a proposal composed in this session");
+  });
+
+  test("a FormCard naming a composed proposal passes", () => {
+    expect(validateLayout([FORM], { proposalIds: ["addPet"] })).toEqual({ ok: true });
+  });
+
+  test("ConfirmCard checks both proposalId and confirmAction.proposalId", () => {
+    const confirm = {
+      id: "root",
+      component: "ConfirmCard",
+      title: "Delete pet 7",
+      proposalId: "p-real",
+      confirmAction: { event: "confirm", proposalId: "p-ghost" },
+    };
+    const r = validateLayout([confirm], { proposalIds: ["p-real"] });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join("\n")).toContain('confirmAction.proposalId');
+    expect(r.errors.join("\n")).toContain('"p-ghost"');
+  });
+
+  test("without proposalIds the check is skipped, so standalone callers stay schema-only", () => {
+    expect(validateLayout([FORM])).toEqual({ ok: true });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Fallback layout.
 // ---------------------------------------------------------------------------

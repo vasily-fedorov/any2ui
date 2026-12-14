@@ -404,6 +404,65 @@ function danglingPathErrors(
   return lines;
 }
 
+/**
+ * The proposal ids a card would submit or confirm, with their property path.
+ *
+ * Only the two write cards carry one: FormCard names it on `submitAction`, and
+ * ConfirmCard on both `proposalId` and `confirmAction`. A card rendered before
+ * any write tool ran cannot name a real proposal, so the caller passes the
+ * session's own proposal ids and the prompt's invented value is caught here.
+ */
+function proposalIdsOf(component: A2uiComponent): Array<{ at: string; id: string }> {
+  const found: Array<{ at: string; id: string }> = [];
+  if (component.component === "FormCard") {
+    const submit = component["submitAction"];
+    if (isRecord(submit) && typeof submit["proposalId"] === "string" && submit["proposalId"] !== "") {
+      found.push({ at: "submitAction.proposalId", id: submit["proposalId"] });
+    }
+  }
+  if (component.component === "ConfirmCard") {
+    const proposalId = component["proposalId"];
+    if (typeof proposalId === "string" && proposalId !== "") {
+      found.push({ at: "proposalId", id: proposalId });
+    }
+    const confirm = component["confirmAction"];
+    if (isRecord(confirm) && typeof confirm["proposalId"] === "string" && confirm["proposalId"] !== "") {
+      found.push({ at: "confirmAction.proposalId", id: confirm["proposalId"] });
+    }
+  }
+  return found;
+}
+
+/**
+ * A card's proposal id must name a proposal the session actually holds.
+ *
+ * A live turn showed the model skipping the write tool and rendering a FormCard
+ * whose `submitAction.proposalId` was the operation name (`addPet`), which the
+ * client then POSTed to `/api/execute` as an unknown proposal. The schema-only
+ * check cannot catch it (any non-empty string is valid), so the orchestrator
+ * supplies the session's proposal ids and the model gets one repair round with
+ * the available ids named.
+ */
+function unknownProposalErrors(
+  index: number,
+  component: A2uiComponent,
+  proposalIds: readonly string[] | undefined,
+): string[] {
+  if (proposalIds === undefined) return [];
+  const known = new Set(proposalIds);
+  const lines: string[] = [];
+  for (const entry of proposalIdsOf(component)) {
+    if (known.has(entry.id)) continue;
+    const available = [...known].sort().join(", ") || "none";
+    lines.push(
+      `${where(index, component)}: ${entry.at} names proposal "${entry.id}", which is not a ` +
+        `proposal composed in this session (available: ${available}); call the write tool first ` +
+        `— its result returns the real proposalId`,
+    );
+  }
+  return lines;
+}
+
 /** Depth-first cycle walk; returns the offending id paths in visit order. */
 function findCycles(ids: readonly string[], edges: ReadonlyMap<string, string[]>): string[][] {
   const cycles: string[][] = [];
@@ -444,6 +503,12 @@ function describeValue(value: unknown): string {
 /** Dataset keys resolvable in the session; `undefined` skips the dangling-ref check. */
 export interface LayoutValidationOptions {
   datasetKeys?: readonly string[];
+  /**
+   * Proposal ids the session holds; `undefined` skips the check so a standalone
+   * schema-only validation stays usable. A live turn passes the session's map so
+   * a card cannot send the user to a proposal that does not exist.
+   */
+  proposalIds?: readonly string[];
 }
 
 /**
@@ -525,6 +590,7 @@ export function validateLayout(
     if (empty !== null) schemaLines.push(empty);
     schemaLines.push(...inlineBindingErrors(member.index, component));
     schemaLines.push(...danglingPathErrors(member.index, component, options.datasetKeys));
+    schemaLines.push(...unknownProposalErrors(member.index, component, options.proposalIds));
   }
 
   // The graph checks are meaningless with a malformed envelope: a component with

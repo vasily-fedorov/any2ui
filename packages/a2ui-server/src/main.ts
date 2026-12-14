@@ -1,8 +1,9 @@
-import type { Hono } from "hono";
 import { createServer, defaultDeps } from "./server";
 import { createGatewayLlmStream, gatewayConfigFromEnv } from "./llm/gateway";
 import { runtimeConsole, runtimeProcess } from "./runtime";
 import { defaultTargetId } from "./config";
+import { serveOptions } from "./serve";
+import type { BunServeOptions } from "./serve";
 
 /**
  * The process entry point: a Hono server on `PORT` (4096 default) with the real
@@ -16,13 +17,6 @@ import { defaultTargetId } from "./config";
 interface BunServer {
   port: number;
   stop(): void;
-}
-
-type AppFetch = (request: Parameters<Hono["fetch"]>[0], env?: unknown, executionCtx?: unknown) => ReturnType<Hono["fetch"]>;
-
-interface BunServeOptions {
-  port: number;
-  fetch: AppFetch;
 }
 
 declare const Bun: { serve(options: BunServeOptions): BunServer };
@@ -44,5 +38,5 @@ const app = createServer(
 );
 
 const port = devPort(runtimeProcess.env);
-const server = Bun.serve({ port, fetch: (request) => app.fetch(request) });
+const server = Bun.serve(serveOptions(port, (request) => app.fetch(request)));
 runtimeConsole.error(`a2ui-server listening on http://localhost:${server.port} (target: ${targetId})`);

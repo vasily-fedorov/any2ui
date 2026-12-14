@@ -275,6 +275,99 @@ describe("executeProposal: validation", () => {
   });
 });
 
+describe("executeProposal: FormCard values match the schema", () => {
+  /** `POST /pet`-shaped: `photoUrls` is an array the form can only collect as text. */
+  const CREATE_PET = op({
+    id: "AddPet",
+    method: "POST",
+    path: "/pet",
+    effect: "create",
+    bodySchema: {
+      required: ["name", "photoUrls"],
+      properties: {
+        name: { type: "string" },
+        photoUrls: { type: "array", items: { type: "string" } },
+        status: { type: "string", enum: ["available", "pending", "sold"] },
+      },
+    },
+  });
+
+  function petProposal(s: ReturnType<typeof session>): Proposal {
+    const result = composeProposal({
+      session: s,
+      op: CREATE_PET,
+      args: { userFields: ["name", "photoUrls", "status"] },
+      operations: [CREATE_PET],
+      now: () => NOW,
+    });
+    if (!result.ok) throw new Error(`fixture compose failed: ${result.error}`);
+    s.proposals.set(result.proposal.id, result.proposal);
+    return result.proposal;
+  }
+
+  test("one URL per line becomes the array the body schema declares", async () => {
+    const s = session();
+    const proposal = petProposal(s);
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ id: 42 }, 200));
+    const result = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: {
+        name: "Rex",
+        photoUrls: "https://example.test/rex-1.jpg\nhttps://example.test/rex-2.jpg",
+        status: "available",
+      },
+      cfg: CFG,
+      operations: [CREATE_PET],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      name: "Rex",
+      photoUrls: ["https://example.test/rex-1.jpg", "https://example.test/rex-2.jpg"],
+      status: "available",
+    });
+  });
+
+  test("a comma-separated single line works too, and blanks are dropped", async () => {
+    const s = session();
+    const proposal = petProposal(s);
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ id: 42 }, 200));
+    const result = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: { name: "Rex", photoUrls: " https://a.test/1.jpg , ,https://a.test/2.jpg " },
+      cfg: CFG,
+      operations: [CREATE_PET],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(String(calls[0]?.init.body))["photoUrls"]).toEqual([
+      "https://a.test/1.jpg",
+      "https://a.test/2.jpg",
+    ]);
+  });
+
+  test("a numeric field sent as text is sent as a number", async () => {
+    const s = session();
+    const proposal = refundProposal(s, ["amount"]);
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ id: "r-2" }, 201));
+    const result = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: { amount: "500" },
+      cfg: CFG,
+      operations: [CREATE_REFUND],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(String(calls[0]?.init.body))["amount"]).toBe(500);
+  });
+});
+
 describe("executeProposal: target answers", () => {
   test("a 422 maps the target's errors to fieldErrors with its exact text", async () => {
     const s = session();
