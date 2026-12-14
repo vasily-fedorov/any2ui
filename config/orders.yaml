@@ -14,8 +14,7 @@ health:
 models:
   render: deepseek-flash-nothink
   plan: deepseek-flash
-# No `profile` yet: the orders profile is generated in Task 17 from the live
-# spec. Until then the server runs the documented `profile: fallback` path.
+profile: ./profiles/orders.json
 allow:
   methods: [GET, POST, PATCH]
   paths: ["*"]

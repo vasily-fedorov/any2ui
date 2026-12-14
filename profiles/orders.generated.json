@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "targetId": "orders",
+  "specHash": "a602c8350ba40998c6e463fbf2a60781cf61ace74d92479b3aca6102330a4059",
+  "promptVersion": "pass1-v2",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-14T14:22:27.316Z",
+  "openapi": {
+    "title": "Orders & Refunds Mock",
+    "version": "1.0.0",
+    "serverUrl": "http://localhost:8090"
+  },
+  "groups": [
+    {
+      "id": "orders",
+      "title": "Заказы",
+      "purpose": "Просмотр и изменение заказов, их статусов и заметок",
+      "operationIds": [
+        "GetOrder",
+        "ListOrders",
+        "UpdateOrder"
+      ]
+    },
+    {
+      "id": "refunds",
+      "title": "Возвраты",
+      "purpose": "Просмотр возвратов и оформление возврата по доставленному заказу",
+      "operationIds": [
+        "CreateRefund",
+        "ListRefunds"
+      ]
+    },
+    {
+      "id": "system",
+      "title": "Служебное",
+      "purpose": "Проверка доступности сервиса",
+      "operationIds": [
+        "Health"
+      ]
+    }
+  ],
+  "operations": {
+    "ListOrders": {
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "заказы",
+        "список заказов",
+        "orders",
+        "order list"
+      ],
+      "intents": [
+        "покажи список заказов",
+        "какие заказы есть с этим статусом"
+      ],
+      "notes": "Сортировка: новые первыми; фильтр по status и лимит limit"
+    },
+    "GetOrder": {
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "заказ",
+        "детали заказа",
+        "order",
+        "order by id"
+      ],
+      "intents": [
+        "покажи заказ по id",
+        "открой заказ номер такой-то"
+      ],
+      "notes": "Возвращает сильный ETag для последующего If-Match"
+    },
+    "UpdateOrder": {
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "изменить заказ",
+        "статус заказа",
+        "update order",
+        "order status"
+      ],
+      "intents": [
+        "поменяй статус заказа",
+        "обнови заметку в заказе"
+      ],
+      "notes": "Требует актуальный ETag в If-Match, иначе запись отклоняется"
+    },
+    "ListRefunds": {
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "возвраты",
+        "список возвратов",
+        "refunds",
+        "refund list"
+      ],
+      "intents": [
+        "покажи все возвраты",
+        "какие возвраты были по этому заказу"
+      ],
+      "notes": "Можно фильтровать по одному заказу через orderId"
+    },
+    "CreateRefund": {
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "оформить возврат",
+        "вернуть деньги",
+        "create refund",
+        "refund order"
+      ],
+      "intents": [
+        "сделай возврат по доставленному заказу",
+        "оформи возврат на эту сумму"
+      ],
+      "notes": "Только для доставленного заказа без возврата; валюта берётся из заказа"
+    },
+    "Health": {
+      "usefulness": "noise",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "aliases": [
+        "health",
+        "healthcheck",
+        "проверка доступности",
+        "пинг"
+      ],
+      "intents": [
+        "проверь, жив ли сервис",
+        "сделай healthcheck"
+      ],
+      "notes": "Liveness-проба: без версии и статуса зависимостей"
+    }
+  }
+}

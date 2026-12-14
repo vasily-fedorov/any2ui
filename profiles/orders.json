@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "targetId": "orders",
+  "specHash": "a602c8350ba40998c6e463fbf2a60781cf61ace74d92479b3aca6102330a4059",
+  "promptVersion": "pass1-v2",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-14T14:22:27.316Z",
+  "groups": [
+    {
+      "id": "orders",
+      "title": "Заказы",
+      "purpose": "Просмотр и изменение заказов, их статусов и заметок",
+      "operationIds": [
+        "GetOrder",
+        "ListOrders",
+        "UpdateOrder"
+      ]
+    },
+    {
+      "id": "refunds",
+      "title": "Возвраты",
+      "purpose": "Просмотр возвратов и оформление возврата по доставленному заказу",
+      "operationIds": [
+        "CreateRefund",
+        "ListRefunds"
+      ]
+    },
+    {
+      "id": "system",
+      "title": "Служебное",
+      "purpose": "Проверка доступности сервиса",
+      "operationIds": [
+        "Health"
+      ]
+    }
+  ],
+  "operations": {
+    "CreateRefund": {
+      "id": "CreateRefund",
+      "method": "POST",
+      "path": "/refunds",
+      "usefulness": "core",
+      "effect": "create",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Оформить возврат по доставленному заказу без возврата",
+      "not": "НЕ список; ListRefunds только читает возвраты, без создания",
+      "aliases": [
+        "оформить возврат",
+        "вернуть деньги",
+        "create refund",
+        "refund order"
+      ],
+      "intents": [
+        "сделай возврат по доставленному заказу",
+        "оформи возврат на эту сумму"
+      ],
+      "notes": "Только для доставленного заказа без возврата; валюта берётся из заказа"
+    },
+    "GetOrder": {
+      "id": "GetOrder",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Получить один заказ по id с его ETag",
+      "not": "НЕ список; ListOrders отдаёт все заказы с фильтром",
+      "aliases": [
+        "заказ",
+        "детали заказа",
+        "order",
+        "order by id"
+      ],
+      "intents": [
+        "покажи заказ по id",
+        "открой заказ номер такой-то"
+      ],
+      "notes": "Возвращает сильный ETag для последующего If-Match"
+    },
+    "Health": {
+      "id": "Health",
+      "method": "GET",
+      "path": "/health",
+      "usefulness": "noise",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Проверить, что сервис запущен и отвечает",
+      "not": "НЕ статус версии или зависимостей; только признак живости",
+      "aliases": [
+        "health",
+        "healthcheck",
+        "проверка доступности",
+        "пинг"
+      ],
+      "intents": [
+        "проверь, жив ли сервис",
+        "сделай healthcheck"
+      ],
+      "notes": "Liveness-проба: без версии и статуса зависимостей"
+    },
+    "ListOrders": {
+      "id": "ListOrders",
+      "method": "GET",
+      "path": "/orders",
+      "usefulness": "core",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Показать заказы с фильтром по статусу и лимитом",
+      "not": "НЕ один заказ; GetOrder требует id и возвращает ETag",
+      "aliases": [
+        "заказы",
+        "список заказов",
+        "orders",
+        "order list"
+      ],
+      "intents": [
+        "покажи список заказов",
+        "какие заказы есть с этим статусом"
+      ],
+      "notes": "Сортировка: новые первыми; фильтр по status и лимит limit"
+    },
+    "ListRefunds": {
+      "id": "ListRefunds",
+      "method": "GET",
+      "path": "/refunds",
+      "usefulness": "common",
+      "effect": "read",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Показать возвраты, при желании по одному заказу",
+      "not": "НЕ создаёт возврат; CreateRefund оформляет возврат заказа",
+      "aliases": [
+        "возвраты",
+        "список возвратов",
+        "refunds",
+        "refund list"
+      ],
+      "intents": [
+        "покажи все возвраты",
+        "какие возвраты были по этому заказу"
+      ],
+      "notes": "Можно фильтровать по одному заказу через orderId"
+    },
+    "UpdateOrder": {
+      "id": "UpdateOrder",
+      "method": "PATCH",
+      "path": "/orders/{id}",
+      "usefulness": "common",
+      "effect": "update",
+      "adminOnly": false,
+      "requires": [],
+      "when": "Изменить статус или заметку заказа при верном If-Match",
+      "not": "НЕ чтение; GetOrder только читает заказ и его ETag",
+      "aliases": [
+        "изменить заказ",
+        "статус заказа",
+        "update order",
+        "order status"
+      ],
+      "intents": [
+        "поменяй статус заказа",
+        "обнови заметку в заказе"
+      ],
+      "notes": "Требует актуальный ETag в If-Match, иначе запись отклоняется"
+    }
+  }
+}

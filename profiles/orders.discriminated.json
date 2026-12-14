@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "targetId": "orders",
+  "specHash": "a602c8350ba40998c6e463fbf2a60781cf61ace74d92479b3aca6102330a4059",
+  "promptVersion": "pass2-v1",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-14T14:22:30.649Z",
+  "pass1PromptVersion": "pass1-v2",
+  "pass1SpecHash": "a602c8350ba40998c6e463fbf2a60781cf61ace74d92479b3aca6102330a4059",
+  "pass1OperationsHash": "930dd463e6f6b89747e9ab80b01c7642a1f0360fb2fc5d7e24d5911286264e43",
+  "operations": {
+    "CreateRefund": {
+      "when": "Оформить возврат по доставленному заказу без возврата",
+      "not": "НЕ список; ListRefunds только читает возвраты, без создания"
+    },
+    "GetOrder": {
+      "when": "Получить один заказ по id с его ETag",
+      "not": "НЕ список; ListOrders отдаёт все заказы с фильтром"
+    },
+    "Health": {
+      "when": "Проверить, что сервис запущен и отвечает",
+      "not": "НЕ статус версии или зависимостей; только признак живости"
+    },
+    "ListOrders": {
+      "when": "Показать заказы с фильтром по статусу и лимитом",
+      "not": "НЕ один заказ; GetOrder требует id и возвращает ETag"
+    },
+    "ListRefunds": {
+      "when": "Показать возвраты, при желании по одному заказу",
+      "not": "НЕ создаёт возврат; CreateRefund оформляет возврат заказа"
+    },
+    "UpdateOrder": {
+      "when": "Изменить статус или заметку заказа при верном If-Match",
+      "not": "НЕ чтение; GetOrder только читает заказ и его ETag"
+    }
+  }
+}

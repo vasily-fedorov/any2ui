@@ -83,11 +83,34 @@ one-line question) when a surprising score needs diagnosing.
 
 ## orders
 
-Authored, **not run**. `evals/orders.jsonl` has 8 questions over `ListOrders`,
-`GetOrder`, `UpdateOrder`, `CreateRefund` and `ListRefunds`. Its run is deferred
-to Task 17 because `loadTarget("orders")` needs `specs/orders.json`, the snapshot
-of the mock's OpenAPI document that Task 17 produces; that file does not exist
-yet, so the orders operation list cannot be resolved today.
+Run:
+
+```bash
+bun run --cwd packages/api-profiler src/eval.ts --target orders
+```
+
+Environment: gateway at `http://localhost:4000/v1`, model `deepseek-flash`,
+`temperature: 0`, suite `evals/orders.jsonl` (8 questions over `ListOrders`,
+`GetOrder`, `UpdateOrder`, `CreateRefund` and `ListRefunds`), with
+`specs/orders.json` and `profiles/orders.json` in place. The orders mock on
+`127.0.0.1:8090` was running during the run but selection makes no request to
+it.
+
+```text
+target: orders
+model: deepseek-flash at http://localhost:4000/v1, temperature 0
+questions: 8
+answered: 8
+correct: 8
+accuracy: 1.000 (100.0% of the answered questions)
+bar: 90% -> pass
+skipped: 0
+failures: 0
+```
+
+Exit code `0` (`bar -> pass`). `total 8 / correct 8 / accuracy 1.000`, no
+failures and no skips. The run did not append to `var/metrics.jsonl` (210 lines
+before and after).
 
 ## mattermost
 

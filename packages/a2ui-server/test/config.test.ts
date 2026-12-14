@@ -68,7 +68,7 @@ describe("loadConfig", () => {
     expect(cfg.baseUrl).toBe("http://localhost:8090");
     expect(cfg.healthPath).toBe("/health");
     expect(cfg.openapiPath).toBe(`${root}/specs/orders.json`);
-    expect(cfg.profilePath).toBeUndefined();
+    expect(cfg.profilePath).toBe(`${root}/profiles/orders.json`);
     expect(cfg.allow.methods).toEqual(["GET", "POST", "PATCH"]);
   });
 

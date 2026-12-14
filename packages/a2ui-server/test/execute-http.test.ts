@@ -267,6 +267,73 @@ describe("CreateRefund against a pending order", () => {
   });
 });
 
+describe("CreateRefund against a delivered order: the mock-side request body", () => {
+  test("POST /refunds carries orderId, currency and customer_id from the read dataset", async () => {
+    // The request body is captured with a recording FetchLike wrapped around
+    // app.fetch (the same seam production uses), so the assertion is about what
+    // the mock actually received, not a hand-built expectation.
+    const app = createApp();
+    const inner = mockFetch(app);
+    const captured: { url: string; method?: string; body?: string }[] = [];
+    const recording: FetchLike = async (url, init) => {
+      if ((init.method ?? "GET").toUpperCase() === "POST" && url.endsWith("/refunds")) {
+        captured.push({
+          url,
+          ...(init.method === undefined ? {} : { method: init.method }),
+          ...(init.body === undefined ? {} : { body: init.body }),
+        });
+      }
+      return inner(url, init);
+    };
+    const sessions = createSessionStore();
+    const s = sessions.getOrCreate("s1", "orders");
+    const read = await readOrder(s, recording, "o-42");
+
+    const composed = composeProposal({
+      session: s,
+      op: CREATE_REFUND,
+      args: {
+        from: { orderId: read.key, currency: read.key, customer_id: read.key },
+        userFields: ["reason"],
+      },
+      operations: business,
+      now: () => 1_700_000_000_000,
+    });
+    expect(composed.ok).toBe(true);
+    if (!composed.ok) return;
+    s.proposals.set(composed.proposal.id, composed.proposal);
+    expect(composed.proposal.undoable).toBe(false);
+    expect(composed.proposal.userFields).toEqual(["amount", "reason"]);
+    expect(composed.proposal.body).toEqual({
+      orderId: "o-42",
+      currency: "USD",
+      customer_id: "c-1004",
+    });
+
+    const server = createServer(deps(sessions, recording));
+    const res = await server.request(
+      "/api/execute",
+      post({
+        sessionId: "s1",
+        proposalId: composed.proposal.id,
+        values: { amount: 500, reason: "damaged" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body["ok"]).toBe(true);
+    expect(body["undoAvailable"]).toBe(false);
+
+    expect(captured).toHaveLength(1);
+    const sent = JSON.parse(captured[0]!.body ?? "null") as Record<string, unknown>;
+    expect(sent["orderId"]).toBe("o-42");
+    expect(sent["currency"]).toBe("USD");
+    expect(sent["customer_id"]).toBe("c-1004");
+    expect(sent["amount"]).toBe(500);
+    expect(sent["reason"]).toBe("damaged");
+  });
+});
+
 function deps(
   sessions: SessionStore,
   fetchImpl: FetchLike,
