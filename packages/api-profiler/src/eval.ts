@@ -502,6 +502,31 @@ function parseEvalArgs(argv: readonly string[]): EvalCliOptions {
   };
 }
 
+/**
+ * Refuses a profile that drifted from the spec it was generated against.
+ *
+ * The server will not start on one (`profile/load.ts` → `checkProfileInvariants`),
+ * so accepting it here would measure a menu production never offers: an orphaned
+ * description, or a tool the model can see in the eval and not in the product. The
+ * check is exported because a rule without a test is a rule that can be deleted —
+ * the same reason the menu filters have theirs.
+ */
+export function assertProfileMatchesSpec(
+  profile: ApiProfile,
+  operations: readonly { id: string }[],
+  profilePath: string,
+): void {
+  const violations = checkProfileInvariants(
+    profile,
+    operations.map((operation) => operation.id),
+  );
+  if (violations.length > 0) {
+    throw new Error(
+      `eval: ${profilePath} does not match the spec: ${violations.slice(0, 5).join("; ")}`,
+    );
+  }
+}
+
 interface FileConfig {
   openapi: string;
   profile?: string;
@@ -606,19 +631,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const text = await readTextOrThrow(profilePath, "target profile");
     try {
       profile = ApiProfileSchema.parse(JSON.parse(text));
-      // The server refuses to start on a profile that drifted from its spec
-      // (`profile/load.ts` → `checkProfileInvariants`), so an eval that accepted one
-      // would measure a menu production never offers: orphaned descriptions, or a
-      // tool the model can see here and not there.
-      const violations = checkProfileInvariants(
-        profile,
-        operations.map((operation) => operation.id),
-      );
-      if (violations.length > 0) {
-        throw new Error(
-          `eval: ${profilePath} does not match the spec: ${violations.slice(0, 5).join("; ")}`,
-        );
-      }
+      assertProfileMatchesSpec(profile, operations, profilePath);
     } catch (error) {
       throw new Error(`eval: ${profilePath} failed validation: ${(error as Error).message.slice(0, 200)}`);
     }

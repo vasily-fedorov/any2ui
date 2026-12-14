@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { barVerdict, evalMenu, loadQuestions, runEval } from "../src/eval";
+import { assertProfileMatchesSpec, barVerdict, evalMenu, loadQuestions, runEval } from "../src/eval";
 import { parseSpec as parseSpecForTest } from "@a2ui/shared-protocol/openapi";
 import type { EvalTool } from "../src/eval";
 
@@ -536,6 +536,56 @@ describe("barVerdict", () => {
       skipped: 16,
       total: 16,
     });
+  });
+});
+
+describe("assertProfileMatchesSpec", () => {
+  const ops = [{ id: "ListOrders" }, { id: "GetOrder" }];
+
+  const profile = (ids: readonly string[]) => ({
+    version: 1 as const,
+    targetId: "t",
+    specHash: "h",
+    promptVersion: "p",
+    model: "m",
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    groups: [{ id: "g", title: "G", purpose: "", operationIds: [...ids] }],
+    operations: Object.fromEntries(
+      ids.map((id) => [
+        id,
+        {
+          id,
+          method: "GET",
+          path: `/x/${id}`,
+          usefulness: "core" as const,
+          effect: "read" as const,
+          adminOnly: false,
+          requires: [],
+          when: "Do it",
+          not: "",
+          aliases: [],
+          intents: [],
+        },
+      ]),
+    ),
+  });
+
+  test("a profile that covers the spec is accepted", () => {
+    expect(() => assertProfileMatchesSpec(profile(["ListOrders", "GetOrder"]), ops, "p.json")).not.toThrow();
+  });
+
+  test("a profile missing an operation is refused, naming it", () => {
+    // The server would not start on this, so an eval that accepted it would score a
+    // menu production never offers.
+    expect(() => assertProfileMatchesSpec(profile(["ListOrders"]), ops, "profiles/x.json")).toThrow(
+      /profiles\/x\.json does not match the spec.*GetOrder/,
+    );
+  });
+
+  test("a profile carrying an operation the spec lacks is refused", () => {
+    expect(() =>
+      assertProfileMatchesSpec(profile(["ListOrders", "GetOrder", "Ghost"]), ops, "p.json"),
+    ).toThrow(/Ghost/);
   });
 });
 

@@ -33,6 +33,12 @@ Every expectation is validated against the menu before the first request. An
 unknown expectation is a hard error naming it: a typo in a suite is not a
 product failure, and scoring it as one is how a suite rots.
 
+The profile is cross-checked against the spec with the same
+`checkProfileInvariants` the server uses at startup, so an eval cannot score a menu
+the product would refuse to load. A target with no profile is unaffected: the menu
+then falls back to the spec's own descriptions, which is the server's `fallback`
+mode too.
+
 ## petstore
 
 Run:
