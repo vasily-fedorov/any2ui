@@ -302,4 +302,15 @@ describe("renderTurnBlock", () => {
     expect(text).toContain(`count ${digest.count}`);
     expect(text).toContain(digest.fields.join(", "));
   });
+
+  test("дайджест несёт примеры строк, чтобы модель видела значения, а не только имена полей", () => {
+    const text = renderTurnBlock([digest], null);
+    expect(text).toContain("sample:");
+    expect(text).toContain(JSON.stringify(digest.sample[0]));
+  });
+
+  test("пустой sample не добавляет ложной строки sample", () => {
+    const text = renderTurnBlock([{ ...digest, sample: [] }], null);
+    expect(text).not.toContain("sample:");
+  });
 });

@@ -246,8 +246,10 @@ function block(name: string, parts: { heading: string; body: string }): string {
 /**
  * Block D content, sent as the `user` role rather than appended to `system`.
  *
- * Digest fields are printed in a fixed order and never include the rows, so the
- * model can name what it found without the prompt growing with the result size.
+ * Digest fields and up to five sample rows are printed in a fixed order (design
+ * §1.6, §6.4): the model needs real values to fill literal cards and forms and
+ * to match a user's "order 42" to an id, while the rest of the result stays
+ * behind the dataset ref.
  */
 export function renderTurnBlock(digests: readonly ResultDigest[], hint: string | null): string {
   const sorted = [...digests].sort((a, b) => {
@@ -263,6 +265,10 @@ export function renderTurnBlock(digests: readonly ResultDigest[], hint: string |
             `- ${digest.ref} (${digest.operationId}): count ${digest.count}`,
             `  fields: ${digest.fields.join(", ") || "none"}`,
           ];
+          if (digest.sample.length > 0) {
+            lines.push("  sample:");
+            for (const row of digest.sample) lines.push(`  - ${JSON.stringify(row)}`);
+          }
           if (digest.truncated) lines.push("  truncated: yes");
           if (digest.filtersSeen !== undefined) {
             const seen = Object.keys(digest.filtersSeen).sort();

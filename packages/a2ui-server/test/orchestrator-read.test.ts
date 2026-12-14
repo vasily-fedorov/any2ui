@@ -531,6 +531,7 @@ describe("turn preamble", () => {
     const turnMessage = second.messages[0];
     expect(turnMessage?.role === "user" ? turnMessage.content : "").toContain("result:GetPets:");
     expect(turnMessage?.role === "user" ? turnMessage.content : "").toContain("count 3");
+    expect(turnMessage?.role === "user" ? turnMessage.content : "").toContain("doggie");
     // `turn` is user-role block D, never the system message.
     expect(second.system).not.toContain("result:GetPets:");
     expect(second.system).not.toContain("doggie");

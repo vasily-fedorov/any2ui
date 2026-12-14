@@ -119,8 +119,8 @@ describe("truncateWords / fallbackDescription", () => {
 
 describe("readSpecText", () => {
   test("a missing spec fails at read time, naming the path", () => {
-    const path = join(workspaceRoot(), "specs", "orders.json");
-    expect(() => readSpecText(path)).toThrow(/spec not found: .*orders\.json/);
+    const path = join(workspaceRoot(), "specs", "definitely-missing-spec.json");
+    expect(() => readSpecText(path)).toThrow(/spec not found: .*definitely-missing-spec\.json/);
   });
 
   test("the real petstore spec reads back non-empty", () => {
