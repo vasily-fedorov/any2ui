@@ -151,6 +151,15 @@ The first live pass (session `t16`) exposed four defects; each fix has a test.
    `test/layout-validate.test.ts` and `test/orchestrator-read.test.ts`
    (`write cards must cite a composed proposal`).
 
+Found during Task 17 (orders) and fixed in commit `d3e9815`: block D of the
+prompt (`renderTurnBlock` in `src/prompt/blocks.ts`) listed digest field names
+but not `digest.sample` rows (design §1.6/§6.4), so the model could not see
+real values. Scenario 3 above is affected: the `RecordCard` structure,
+`selectedRef` and metric line are accurate, but the card's field values showed
+the petstore spec example (`doggie`) rather than pet 7's real name (`Lion 1`).
+The fix prints up to five sample rows per digest; tests in
+`test/prompt-blocks.test.ts` and `test/orchestrator-read.test.ts`.
+
 One target quirk is recorded in the profile rather than in code: the pinned
 `swaggerapi/petstore3:unstable` returns 500 on `POST /pet` when the body has no
 numeric `id`, even though the vendored spec marks `id` optional (the container's
