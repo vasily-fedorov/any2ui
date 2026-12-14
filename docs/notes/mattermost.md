@@ -84,15 +84,30 @@ tokens: input=158290 output=202380 total=360670 requests=22
 
 `profiles/mattermost.generated.json` is the pass-1 artifact, the
 `...discriminated.json` is pass-2, and `merge` writes the final
-`profiles/mattermost.json` (603 operations, 76 groups). `merge` and `check`
-report:
+`profiles/mattermost.json` (603 operations, 76 groups). One hand edit is recorded
+in `profiles/mattermost.overrides.json`: `ListCPAValues.requires` is normalised
+from the prose-shaped `"view members"` (copied from the upstream description) to
+the real Mattermost permission id `["view_members"]`, so `merge` stamps
+`manual: 1` and `check` reports:
+
+```text
+wrote /home/fvv/workspace/a2ui/profiles/mattermost.json
+operations: 603 (spec 603)
+groups: 76
+usefulness: core=25 common=207 rare=333 noise=38
+adminOnly: 224, hidden: 0, manual: 1
+invariants: ok
+overrides: applied from /home/fvv/workspace/a2ui/profiles/mattermost.overrides.json
+```
+
+`check --target mattermost` confirms:
 
 ```text
 checked /home/fvv/workspace/a2ui/profiles/mattermost.json
 operations: 603 (spec 603)
 groups: 76
 usefulness: core=25 common=207 rare=333 noise=38
-adminOnly: 224, hidden: 0, manual: 0
+adminOnly: 224, hidden: 0, manual: 1
 invariants: ok
 ```
 
@@ -123,11 +138,12 @@ expectation is non-HEAD.
 - `SearchFiles` survives disambiguation: both `SearchFiles` and
   `SearchFiles_POST` exist in the spec and profile, both POST, paths
   `/api/v4/teams/{team_id}/files/search` and `/api/v4/files/search`;
-- every `requires` entry is a plausible scope string. All 384 non-empty
-  `requires` across the profile are snake_case Mattermost permission ids except
-  one literal from upstream: `ListCPAValues` → `Requires: ["view members"]`,
-  because the upstream description says ``Must have `view members` permission.``
-  The test allowlists exactly that measured oddity rather than rewriting it;
+- every `requires` entry is a plausible scope string: non-empty, trimmed, and
+  snake_case matching `/^[a-z][a-z0-9_]*$/` (no whitespace or prose). All 460
+  `requires` entries across the profile pass; the one upstream prose value
+  (`ListCPAValues` → `"view members"`, from ``Must have `view members`
+  permission.``) is normalised to `"view_members"` by
+  `profiles/mattermost.overrides.json` so the invariant has no allowlist;
 - at least one profile operation has `requires` naming `manage_system`
   (139 do; 128 of those are also `adminOnly: true`), and `adminOnly` is boolean
   on all of them;
@@ -139,9 +155,10 @@ expectation is non-HEAD.
   (`CreateScheme`, `GetAllRoles`, both `requires: ["manage_system"]`).
 
 `bun test packages/api-profiler/test/mm-invariants.test.ts` — 7 pass, 0 fail,
-3894 `expect()` calls. The initial red run (before the spec/profile/eval existed)
-failed all 7 with `ENOENT` on `specs/mattermost.yaml` / `profiles/mattermost.json`,
-as expected.
+3433 `expect()` calls. The initial red run (before the spec/profile/eval existed)
+failed all 7 with `ENOENT` on `specs/mattermost.yaml` / `profiles/mattermost.json`;
+the tightened `requires` assertion was also observed red on `"view members"`
+before the override was added, then green.
 
 ## Eval — 30 questions, 29/30
 
@@ -168,7 +185,9 @@ failures: 1
 ```
 
 Total 30 / correct 29 / accuracy 0.967, no skips, exit 0. The bar is ≥90 % and is
-met without overrides (`profiles/mattermost.overrides.json` was not created).
+met; `profiles/mattermost.overrides.json` holds only the `ListCPAValues.requires`
+normalisation (no description edits). The same 29/30 result was reproduced after
+the override merge.
 
 Question coverage: channels (`GetChannelsForTeamForUser`, `GetChannel`,
 `GetChannelByName`, `CreateChannel`, `DeleteChannel`, `GetChannelMembers`,
@@ -240,10 +259,10 @@ and the prompt.
 
 Run after all artifacts were in place:
 
-- `bun test packages/api-profiler` — **154 pass / 0 fail**, 4641 `expect()` calls,
+- `bun test packages/api-profiler` — **154 pass / 0 fail**, 4180 `expect()` calls,
   10 files (was 147 pass / 9 files before this task).
 - `bun run --cwd packages/api-profiler typecheck` — exit 0.
-- `bun test` — **821 pass / 0 fail**, 6741 `expect()` calls, 43 files.
+- `bun test` — **821 pass / 0 fail**, 6280 `expect()` calls, 43 files.
 - `bun run typecheck` — `check:guards: ok (5 package src trees, 0 directives)`,
   all five packages `Exited with code 0`.
 - `bun run --cwd packages/api-profiler src/cli.ts check --target mattermost` —

@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "ListCPAValues": {
+      "requires": ["view_members"]
+    }
+  }
+}

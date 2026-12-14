@@ -9092,7 +9092,7 @@
       "effect": "read",
       "adminOnly": false,
       "requires": [
-        "view members"
+        "view_members"
       ],
       "when": "Получить значения Custom Profile Attributes указанного пользователя",
       "not": "НЕ поля; ListAllCPAFields возвращает определения полей",
@@ -9106,7 +9106,8 @@
         "Покажи custom profile attributes пользователя",
         "Дай значения атрибутов профиля"
       ],
-      "notes": "Устаревающий endpoint; заменён properties API."
+      "notes": "Устаревающий endpoint; заменён properties API.",
+      "manual": true
     },
     "ListChannelBookmarksForChannel": {
       "id": "ListChannelBookmarksForChannel",

@@ -85,24 +85,15 @@ describe("mattermost spec + profile invariants", () => {
 
   test("every requires entry is a plausible scope string", async () => {
     const profile = await loadProfile();
-    const knownOddities = new Set<string>();
     for (const operation of Object.values(profile.operations)) {
       expect(Array.isArray(operation.requires)).toBe(true);
       for (const scope of operation.requires) {
         expect(scope.length).toBeGreaterThan(0);
         expect(scope).toBe(scope.trim());
         expect(scope.length).toBeLessThanOrEqual(80);
-        // Most scopes are Mattermost permission ids (snake_case). The upstream
-        // description of ListCPAValues literally says `view members` with a
-        // space, so the model faithfully copied it; allowlist only measured
-        // prose-shaped oddities instead of silently normalising them away.
-        const snake = /^[a-z][a-z0-9_]*$/.test(scope);
-        if (!snake) knownOddities.add(`${operation.id}:${scope}`);
-        expect(snake || scope === "view members").toBe(true);
-        expect(scope.split(/\s+/).length).toBeLessThanOrEqual(2);
+        expect(scope).toMatch(/^[a-z][a-z0-9_]*$/);
       }
     }
-    expect([...knownOddities].sort()).toEqual(["ListCPAValues:view members"]);
   });
 
   test("a requires: manage_system operation exists and reports its adminOnly flag", async () => {
