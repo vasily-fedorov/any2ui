@@ -1,0 +1,19 @@
+# Target config: Mattermost API v4 (profiled from the merged upstream spec).
+# The spec and profile are committed so the target is reproducible offline.
+id: mattermost
+title: Mattermost API v4
+openapi: ./specs/mattermost.yaml
+baseUrl: http://localhost:8065
+profile: profiles/mattermost.json
+# Deliberate: this MVP carries no process prose for Mattermost. The key is kept
+# explicit (empty list) so it reads as a decision, not an omission; the server
+# defaults it to [] and the rail shows only profile groups.
+processes: []
+models:
+  render: deepseek-flash-nothink
+  plan: deepseek-flash
+allow:
+  methods: [GET, POST, PUT, PATCH, DELETE]
+  paths: ["*"]
+# No `auth` block: there is no live Mattermost instance in this MVP, and naming
+# a token env var that nobody sets would make the config fail at load.

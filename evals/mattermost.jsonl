@@ -1,0 +1,30 @@
+{"q":"покажи каналы команды team-1, в которых состоит пользователь user-1","expect":"GetChannelsForTeamForUser","note":"team_id + user_id channels list, not all teams"}
+{"q":"получи канал channel-1 по его id","expect":"GetChannel","note":"single channel by channel_id"}
+{"q":"найди канал general в команде team-1 по имени","expect":"GetChannelByName","note":"team_id + channel_name lookup"}
+{"q":"создай новый канал с именем project-room в команде team-1","expect":"CreateChannel","note":"new public/private channel, not a DM"}
+{"q":"архивируй канал channel-1","expect":"DeleteChannel","note":"soft-delete via DELETE /channels/{channel_id}"}
+{"q":"покажи участников канала channel-1","expect":"GetChannelMembers","note":"page of channel members"}
+{"q":"добавь пользователя user-1 в канал channel-1","expect":"AddChannelMember","note":"add to channel, not to team"}
+{"q":"создай личный чат между пользователями user-1 и user-2","expect":"CreateDirectChannel","note":"direct DM between two users, not a group channel"}
+{"q":"получи пользователя по id user-1","expect":"GetUser","note":"single user by user_id"}
+{"q":"найди пользователя с логином alice","expect":"GetUserByUsername","note":"username lookup, not email and not free search"}
+{"q":"найди пользователя по email alice@example.com","expect":"GetUserByEmail","note":"email lookup"}
+{"q":"создай нового пользователя с логином bob","expect":"CreateUser","note":"create user, not update"}
+{"q":"частично обнови профиль пользователя user-1, передав только ник","expect":"PatchUser","note":"partial patch; full UpdateUser resets omitted fields"}
+{"q":"найди пользователей по поисковому запросу alice","expect":"SearchUsers","note":"search endpoint, not lookup by exact id/username/email"}
+{"q":"создай команду Engineering","expect":"CreateTeam","note":"new team, not a channel"}
+{"q":"получи команду по имени engineering","expect":"GetTeamByName","note":"lookup by team_name, not team_id"}
+{"q":"измени описание команды team-1","expect":"UpdateTeam","note":"update team properties by team_id"}
+{"q":"добавь пользователя user-1 в команду team-1","expect":"AddTeamMember","note":"add to team, not to channel"}
+{"q":"покажи участников команды team-1","expect":"GetTeamMembers","note":"page of team members"}
+{"q":"назначь пользователю user-1 роль team_admin в команде team-1","expect":"UpdateTeamMemberRoles","note":"overwrite team member roles"}
+{"q":"покажи последние посты канала channel-1","expect":"GetPostsForChannel","note":"page of posts for a channel"}
+{"q":"создай пост в канале channel-1 с текстом Привет","expect":"CreatePost","note":"create regular post, not ephemeral or scheduled"}
+{"q":"удали пост post-1","expect":"DeletePost","note":"soft-delete an existing post"}
+{"q":"частично отредактируй пост post-1, передав только новый текст","expect":"PatchPost","note":"partial edit; UpdatePost replaces omitted fields"}
+{"q":"получи метаданные файла file-1","expect":"GetFileInfo","note":"metadata only, not the file content"}
+{"q":"скачай содержимое файла file-1","expect":"GetFile","note":"file body download"}
+{"q":"загрузи файл в канал channel-1","expect":"UploadFile","note":"new file upload to a channel"}
+{"q":"получи публичную ссылку на файл file-1","expect":"GetFileLink","note":"public URL, not downloading the file"}
+{"q":"создай новую схему разрешений","expect":"CreateScheme","note":"adminOnly; requires manage_system"}
+{"q":"покажи список всех ролей системы","expect":"GetAllRoles","note":"adminOnly system roles list; requires manage_system"}

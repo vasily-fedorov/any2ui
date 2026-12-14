@@ -1,0 +1,2425 @@
+{
+  "version": 1,
+  "targetId": "mattermost",
+  "specHash": "bb715eb77933c10253ae0faa56fc545699c99c1d57be70d81d33a327b7c21380",
+  "promptVersion": "pass2-v1",
+  "model": "deepseek-flash",
+  "generatedAt": "2026-12-14T17:18:54.415Z",
+  "pass1PromptVersion": "pass1-v2",
+  "pass1SpecHash": "bb715eb77933c10253ae0faa56fc545699c99c1d57be70d81d33a327b7c21380",
+  "pass1OperationsHash": "fe052c756e868a7e16056eb012f254b16a862a398a152b2cb89007024187ec14",
+  "operations": {
+    "AcceptRemoteClusterInvite": {
+      "when": "Принять приглашение удалённого кластера по коду",
+      "not": "НЕ создаёт кластер; CreateRemoteCluster создаёт его и код"
+    },
+    "AcknowledgeNotification": {
+      "when": "Отметить уведомление как полученное",
+      "not": "НЕ возвращает список; меняет статус получения"
+    },
+    "AddAuditLogCertificate": {
+      "when": "Загрузить сертификат для TLS-проверки audit log сервиса",
+      "not": ""
+    },
+    "AddChannelMember": {
+      "when": "Добавить пользователей в канал по channel_id",
+      "not": "НЕ в команду; AddTeamMember добавляет в team_id"
+    },
+    "AddChannelsToRetentionPolicy": {
+      "when": "Добавить каналы в granular retention политику",
+      "not": "НЕ создаёт политику; CreateDataRetentionPolicy создаёт"
+    },
+    "AddGroupMembers": {
+      "when": "Добавить участников в кастомную группу по group_id",
+      "not": "НЕ в канал; AddChannelMember добавляет в channel_id"
+    },
+    "AddTeamMember": {
+      "when": "Добавить одного пользователя в команду",
+      "not": "НЕ пакетно; AddTeamMembers принимает список user_id"
+    },
+    "AddTeamMemberFromInvite": {
+      "when": "Добавить пользователя в команду по инвайту",
+      "not": "НЕ по team_id; AddTeamMember требует team_id явно"
+    },
+    "AddTeamMembers": {
+      "when": "Добавить несколько пользователей в команду пакетом",
+      "not": "НЕ одного; AddTeamMember добавляет одного user_id"
+    },
+    "AddTeamsToRetentionPolicy": {
+      "when": "Добавить команды в granular retention политику",
+      "not": "НЕ каналы; AddChannelsToRetentionPolicy добавляет каналы"
+    },
+    "AddUserToGroupSyncables": {
+      "when": "Создать LDAP-членства в каналах и командах для user_id",
+      "not": "НЕ ручное добавление; AddChannelMember — явный channel_id"
+    },
+    "ApplyIPFilters": {
+      "when": "Применить список IP-фильтров к воркспейсу",
+      "not": ""
+    },
+    "AssignAccessControlPolicyToChannels": {
+      "when": "Назначить access control policy каналам или командам",
+      "not": "НЕ создаёт политику; CreateAccessControlPolicy её сохраняет"
+    },
+    "AssignBot": {
+      "when": "Назначить бота указанному user_id",
+      "not": "НЕ создаёт; CreateBot создаёт аккаунт бота"
+    },
+    "AttachDeviceExtraProps": {
+      "when": "Привязать устройство и доп. свойства к текущей сессии",
+      "not": ""
+    },
+    "AutocompleteChannelsForTeam": {
+      "when": "Автодополнить публичные каналы команды по строке поиска",
+      "not": "НЕ свои каналы; AutocompleteChannelsForTeamForSearch — доступные"
+    },
+    "AutocompleteChannelsForTeamForSearch": {
+      "when": "Автодополнить свои каналы команды для поиска",
+      "not": "НЕ публичные; AutocompleteChannelsForTeam ищет публичные"
+    },
+    "AutocompleteEmoji": {
+      "when": "Автодополнить кастомные эмодзи по имени",
+      "not": "НЕ пользователи; AutocompleteUsers ищет users"
+    },
+    "AutocompleteUsers": {
+      "when": "Автодополнить пользователей по search term",
+      "not": "НЕ эмодзи; AutocompleteEmoji ищет кастомные emoji"
+    },
+    "BurnPost": {
+      "when": "Сжечь burn-on-read пост по post_id",
+      "not": "НЕ обычное удаление; эффект зависит от read receipt"
+    },
+    "CanUserDirectMessage": {
+      "when": "Проверить, может ли user_id писать DM other_user_id",
+      "not": "НЕ создаёт DM; CreateDirectChannel создаёт канал"
+    },
+    "CancelJob": {
+      "when": "Отменить job по job_id",
+      "not": "НЕ создаёт; CreateJob создаёт задание"
+    },
+    "ChannelMembersMinusGroupMembers": {
+      "when": "Получить участников канала, исключив участников групп",
+      "not": "НЕ все участники; вычитает group members"
+    },
+    "CheckAccessControlPolicyExpression": {
+      "when": "Проверить синтаксис выражения access control policy",
+      "not": "НЕ сохраняет; CreateAccessControlPolicy создаёт политику"
+    },
+    "CheckCWSConnection": {
+      "when": "Проверить доступность Customer Web Server (CWS)",
+      "not": ""
+    },
+    "CheckIntegrity": {
+      "when": "Запустить проверку целостности БД в local mode",
+      "not": ""
+    },
+    "ClearServerBusy": {
+      "when": "Снять флаг высокой нагрузки сервера",
+      "not": ""
+    },
+    "CompleteOnboarding": {
+      "when": "Завершить onboarding первого администратора",
+      "not": ""
+    },
+    "ConnectWebSocket": {
+      "when": "Открыть WebSocket для real-time событий",
+      "not": ""
+    },
+    "ConvertBotToUser": {
+      "when": "Преобразовать бота в пользователя",
+      "not": "НЕ наоборот; ConvertUserToBot делает обратное"
+    },
+    "ConvertGroupMessageToChannel": {
+      "when": "Преобразовать групповой DM в приватный канал команды",
+      "not": "НЕ создаёт новый; CreateGroupChannel создаёт групповой чат"
+    },
+    "ConvertUserToBot": {
+      "when": "Преобразовать пользователя в бота",
+      "not": "НЕ наоборот; ConvertBotToUser делает обратное"
+    },
+    "CreateAccessControlPolicy": {
+      "when": "Создать или обновить access control policy по id",
+      "not": "НЕ назначает; AssignAccessControlPolicyToChannels назначает"
+    },
+    "CreateBot": {
+      "when": "Создать аккаунт бота",
+      "not": "НЕ назначает; AssignBot назначает бота user_id"
+    },
+    "CreateCPAField": {
+      "when": "Создать поле Custom Profile Attribute",
+      "not": "НЕ Property API; CreatePropertyField создаёт поле свойств"
+    },
+    "CreateChannel": {
+      "when": "Создать публичный или приватный канал",
+      "not": "НЕ DM; CreateDirectChannel создаёт прямой чат"
+    },
+    "CreateChannelBookmark": {
+      "when": "Создать закладку в канале",
+      "not": ""
+    },
+    "CreateCommand": {
+      "when": "Создать slash-команду для команды",
+      "not": ""
+    },
+    "CreateComplianceReport": {
+      "when": "Создать и сохранить compliance-отчёт",
+      "not": ""
+    },
+    "CreateDataRetentionPolicy": {
+      "when": "Создать granular data retention политику",
+      "not": "НЕ добавляет каналы; AddChannelsToRetentionPolicy добавляет"
+    },
+    "CreateDirectChannel": {
+      "when": "Создать DM-канал между двумя пользователями",
+      "not": "НЕ групповой; CreateGroupChannel создаёт группу"
+    },
+    "CreateEmoji": {
+      "when": "Создать кастомный эмодзи",
+      "not": ""
+    },
+    "CreateGroup": {
+      "when": "Создать кастомную группу",
+      "not": "НЕ добавляет участников; AddGroupMembers добавляет в группу"
+    },
+    "CreateGroupChannel": {
+      "when": "Создать групповой DM-канал для списка пользователей",
+      "not": "НЕ преобразует; ConvertGroupMessageToChannel конвертирует"
+    },
+    "CreateIncomingWebhook": {
+      "when": "Создать входящий вебхук для канала",
+      "not": "НЕ исходящий; CreateOutgoingWebhook создаёт outgoing"
+    },
+    "CreateJob": {
+      "when": "Создать job указанного типа",
+      "not": "НЕ отменяет; CancelJob отменяет job по job_id"
+    },
+    "CreateOAuthApp": {
+      "when": "Зарегистрировать OAuth 2.0 приложение",
+      "not": "НЕ соединение; CreateOutgoingOAuthConnection — outgoing"
+    },
+    "CreateOutgoingOAuthConnection": {
+      "when": "Создать исходящее OAuth-соединение",
+      "not": "НЕ приложение; CreateOAuthApp регистрирует OAuth-клиента"
+    },
+    "CreateOutgoingWebhook": {
+      "when": "Создать исходящий вебхук для команды",
+      "not": "НЕ входящий; CreateIncomingWebhook создаёт incoming"
+    },
+    "CreatePost": {
+      "when": "Создать пост в канале (с root_id — как комментарий)",
+      "not": "НЕ эфемерный; CreatePostEphemeral создаёт ephemeral"
+    },
+    "CreatePostEphemeral": {
+      "when": "Создать эфемерный пост в канале",
+      "not": "НЕ постоянный; CreatePost создаёт обычный пост"
+    },
+    "CreatePropertyField": {
+      "when": "Создать property field для группы и object_type",
+      "not": "НЕ CPA; CreateCPAField создаёт поле profile attribute"
+    },
+    "CreatePropertyFieldOptions": {
+      "when": "Добавить опции к property field атомарно",
+      "not": "НЕ создаёт поле; CreatePropertyField создаёт само поле"
+    },
+    "CreateRecap": {
+      "when": "Создать AI-рекап непрочитанных каналов",
+      "not": "НЕ по расписанию; CreateScheduledRecap создаёт расписание"
+    },
+    "CreateRemoteCluster": {
+      "when": "Создать удалённый кластер и invite-код",
+      "not": "НЕ принимает инвайт; AcceptRemoteClusterInvite принимает код"
+    },
+    "CreateScheduledPost": {
+      "when": "Создать отложенный пост",
+      "not": "НЕ сразу; CreatePost публикует немедленно"
+    },
+    "CreateScheduledRecap": {
+      "when": "Создать расписание периодических рекапов",
+      "not": "НЕ разовый; CreateRecap создаёт рекап сразу"
+    },
+    "CreateScheme": {
+      "when": "Создать схему разрешений",
+      "not": ""
+    },
+    "CreateSidebarCategoryForTeamForUser": {
+      "when": "Создать категорию сайдбара пользователя в команде",
+      "not": ""
+    },
+    "CreateTeam": {
+      "when": "Создать новую команду",
+      "not": "НЕ канал; CreateChannel создаёт канал"
+    },
+    "CreateTermsOfService": {
+      "when": "Создать новые условия обслуживания (Terms of Service)",
+      "not": ""
+    },
+    "CreateUpload": {
+      "when": "Создать upload-сессию для последующей загрузки файла",
+      "not": "НЕ загружает файл; только создаёт сессию под upload"
+    },
+    "CreateUser": {
+      "when": "Создать нового пользователя в системе",
+      "not": "НЕ правит и не удаляет; DeleteUser деактивирует существующего"
+    },
+    "CreateUserAccessToken": {
+      "when": "Сгенерировать персональный access-токен для пользователя user_id",
+      "not": "НЕ отзывает; DisableUserAccessToken отключает существующий токен"
+    },
+    "DatabaseRecycle": {
+      "when": "Пересоздать подключения к БД: закрыть и открыть заново",
+      "not": ""
+    },
+    "DeleteAIBridgeTestHelper": {
+      "when": "Сбросить состояние тестового AI bridge helper для E2E",
+      "not": ""
+    },
+    "DeleteAccessControlPolicy": {
+      "when": "Удалить политику контроля доступа по policy_id",
+      "not": "НЕ удаляет каналы; только саму политику channel/team"
+    },
+    "DeleteAcknowledgementForPost": {
+      "when": "Снять ack-подтверждение с поста post_id для пользователя user_id",
+      "not": "НЕ удаляет пост; снимает только отметку ack (окно 5 минут)"
+    },
+    "DeleteBrandImage": {
+      "when": "Удалить загруженное брендовое изображение",
+      "not": ""
+    },
+    "DeleteCPAField": {
+      "when": "Удалить Custom Profile Attribute поле field_id с его значениями",
+      "not": "НЕ DeletePropertyField; шаблонные CPA-поля удалить нельзя"
+    },
+    "DeleteChannel": {
+      "when": "Архивировать канал channel_id (мягкое удаление)",
+      "not": "НЕ удаляет навсегда; архивация, канал виден в System Console"
+    },
+    "DeleteChannelBookmark": {
+      "when": "Удалить закладку bookmark_id в канале channel_id",
+      "not": "НЕ удаляет канал; архивирует только закладку по bookmark_id"
+    },
+    "DeleteCommand": {
+      "when": "Удалить слэш-команду по command_id",
+      "not": "НЕ выполняет команду; ExecuteCommand запускает её"
+    },
+    "DeleteDataRetentionPolicy": {
+      "when": "Удалить политику хранения данных по policy_id",
+      "not": "НЕ удаляет данные; удаляет только саму retention-политику"
+    },
+    "DeleteDraft": {
+      "when": "Удалить синхронизированный черновик канала для user_id",
+      "not": "НЕ черновик треда; DeleteDraftForThread требует thread_id"
+    },
+    "DeleteDraftForThread": {
+      "when": "Удалить черновик треда thread_id в канале channel_id",
+      "not": "НЕ общий черновик; DeleteDraft без thread_id удаляет весь"
+    },
+    "DeleteEmoji": {
+      "when": "Удалить кастомный эмодзи по emoji_id",
+      "not": ""
+    },
+    "DeleteExport": {
+      "when": "Удалить файл экспорта по export_name",
+      "not": "НЕ скачивает; DownloadExport читает тот же файл по export_name"
+    },
+    "DeleteGroup": {
+      "when": "Мягко удалить кастомную группу group_id",
+      "not": "НЕ удаляет участников; DeleteGroupMembers убирает только members"
+    },
+    "DeleteGroupMembers": {
+      "when": "Удалить участников из кастомной группы group_id",
+      "not": "НЕ удаляет группу; DeleteGroup удаляет её целиком"
+    },
+    "DeleteImport": {
+      "when": "Удалить файл импорта по import_name",
+      "not": "НЕ DeleteExport; работает с import-файлом по import_name"
+    },
+    "DeleteIncomingWebhook": {
+      "when": "Удалить входящий вебхук по hook_id",
+      "not": "НЕ исходящий; DeleteOutgoingWebhook удаляет outgoing по hook_id"
+    },
+    "DeleteLdapPrivateCertificate": {
+      "when": "Удалить приватный ключ TLS-проверки LDAP",
+      "not": "НЕ публичный; DeleteLdapPublicCertificate удаляет public сертификат"
+    },
+    "DeleteLdapPublicCertificate": {
+      "when": "Удалить публичный сертификат TLS-проверки LDAP",
+      "not": "НЕ приватный ключ; DeleteLdapPrivateCertificate удаляет private"
+    },
+    "DeleteOAuthApp": {
+      "when": "Удалить и разрегистрировать OAuth-приложение app_id",
+      "not": "НЕ connection; DeleteOutgoingOAuthConnection удаляет исходящее соединение"
+    },
+    "DeleteOutgoingOAuthConnection": {
+      "when": "Удалить исходящее OAuth-соединение по connection_id",
+      "not": "НЕ OAuth-приложение; DeleteOAuthApp удаляет сам OAuth-клиент"
+    },
+    "DeleteOutgoingWebhook": {
+      "when": "Удалить исходящий вебхук по hook_id",
+      "not": "НЕ входящий; DeleteIncomingWebhook удаляет incoming по hook_id"
+    },
+    "DeletePost": {
+      "when": "Мягко удалить пост post_id",
+      "not": "НЕ удаляет навсегда; помечает удалённым, скрыт из выборок"
+    },
+    "DeletePreferences": {
+      "when": "Удалить переданный список предпочтений пользователя user_id",
+      "not": "НЕ сбрасывает все; удаляет только указанные preference"
+    },
+    "DeletePropertyField": {
+      "when": "Удалить поле свойства field_id вместе со значениями",
+      "not": "НЕ DeleteCPAField; адресуется по group_name и object_type"
+    },
+    "DeletePropertyFieldOptions": {
+      "when": "Удалить опции поля field_id (и вложенные для graph-поля)",
+      "not": "НЕ удаляет поле; DeletePropertyField удаляет поле целиком"
+    },
+    "DeleteReaction": {
+      "when": "Убрать реакцию emoji_name пользователя с поста post_id",
+      "not": "НЕ удаляет пост; снимает только реакцию по emoji_name"
+    },
+    "DeleteRecap": {
+      "when": "Удалить готовый recap по recap_id",
+      "not": "НЕ расписание; DeleteScheduledRecap удаляет scheduled_recap_id"
+    },
+    "DeleteRemoteCluster": {
+      "when": "Удалить удалённый кластер по remote_id",
+      "not": ""
+    },
+    "DeleteSamlIdpCertificate": {
+      "when": "Удалить IDP-сертификат SAML (отключает SAML)",
+      "not": "НЕ public/private; DeleteSamlPublicCertificate удаляет другой сертификат"
+    },
+    "DeleteSamlPrivateCertificate": {
+      "when": "Удалить приватный ключ SAML (отключает шифрование)",
+      "not": "НЕ public/IDP; DeleteSamlPublicCertificate удаляет другой сертификат"
+    },
+    "DeleteSamlPublicCertificate": {
+      "when": "Удалить публичный сертификат SAML (отключает шифрование)",
+      "not": "НЕ private/IDP; DeleteSamlPrivateCertificate удаляет ключ"
+    },
+    "DeleteScheduledPost": {
+      "when": "Удалить отложенный пост scheduled_post_id",
+      "not": "НЕ обычный пост; DeletePost удаляет опубликованный post_id"
+    },
+    "DeleteScheduledRecap": {
+      "when": "Удалить запланированный recap по scheduled_recap_id",
+      "not": "НЕ DeleteRecap; удаляет только запланированный, а не готовый"
+    },
+    "DeleteScheme": {
+      "when": "Мягко удалить схему scheme_id",
+      "not": ""
+    },
+    "DeleteUser": {
+      "when": "Деактивировать пользователя user_id (или удалить при permanent=true)",
+      "not": "НЕ удаляет по умолчанию; деактивация и отзыв сессий"
+    },
+    "DemoteUserToGuest": {
+      "when": "Понизить пользователя user_id до гостя",
+      "not": "НЕ удаляет; сохраняет членство в командах и каналах"
+    },
+    "DetachPlugin": {
+      "when": "Отсоединить переприсоединённый процесс плагина plugin_id",
+      "not": "НЕ DisablePlugin; detach процесса, а не отключение плагина"
+    },
+    "DisableBot": {
+      "when": "Отключить бота bot_user_id",
+      "not": "НЕ удаляет; EnableBot включает того же бота обратно"
+    },
+    "DisablePlugin": {
+      "when": "Отключить ранее включённый плагин plugin_id",
+      "not": "НЕ удаляет и не detach; EnablePlugin включает обратно"
+    },
+    "DisableUserAccessToken": {
+      "when": "Отключить персональный access-токен и сессии с ним",
+      "not": "НЕ удаляет; EnableUserAccessToken включает токен обратно"
+    },
+    "DoPostAction": {
+      "when": "Выполнить действие action_id в посте post_id для интеграции",
+      "not": "НЕ создаёт пост; вызывает действие интеграции по action_id"
+    },
+    "DownloadComplianceReport": {
+      "when": "Скачать файл отчёта compliance по report_id",
+      "not": "НЕ DownloadExport; отчёт compliance по report_id"
+    },
+    "DownloadExport": {
+      "when": "Скачать файл экспорта по export_name",
+      "not": "НЕ DeleteExport; скачивает, а не удаляет файл"
+    },
+    "DownloadJob": {
+      "when": "Скачать результат выполнения задачи job_id",
+      "not": "НЕ DownloadExport; результат job по job_id, а не файл"
+    },
+    "DownloadSystemLogs": {
+      "when": "Скачать системные логи текстовым файлом",
+      "not": ""
+    },
+    "EnableBot": {
+      "when": "Включить бота bot_user_id",
+      "not": "НЕ создаёт бота; DisableBot отключает существующего"
+    },
+    "EnablePlugin": {
+      "when": "Включить ранее загруженный плагин plugin_id",
+      "not": "НЕ загружает плагин; DisablePlugin отключает его"
+    },
+    "EnableUserAccessToken": {
+      "when": "Включить ранее отключённый персональный access-токен",
+      "not": "НЕ создаёт токен; CreateUserAccessToken выпускает новый"
+    },
+    "ExecuteCommand": {
+      "when": "Выполнить слэш-команду на команде team_id",
+      "not": "НЕ удаляет; DeleteCommand удаляет команду по command_id"
+    },
+    "ExecuteDialogAction": {
+      "when": "Обработать нажатие кнопки в интерактивном диалоге",
+      "not": "НЕ открывает диалог; генерирует trigger ID для дочернего"
+    },
+    "ExportHealthFindings": {
+      "when": "Экспортировать health findings в файл-отчёт",
+      "not": "НЕ GetHealthFindings; отдаёт файл, а не JSON-список"
+    },
+    "GenerateCFPostExposureReport": {
+      "when": "Сформировать CSV об экспонированных flagged-постом post_id",
+      "not": "НЕ полный отчёт; exposure-CSV по read state, не ZIP"
+    },
+    "GenerateCFPostReport": {
+      "when": "Сформировать ZIP-отчёт по flagged-посту post_id",
+      "not": "НЕ exposure-отчёт; ZIP с постом, правками и файлами"
+    },
+    "GenerateMfaSecret": {
+      "when": "Сгенерировать MFA-секрет и QR-код для пользователя user_id",
+      "not": ""
+    },
+    "GenerateRemoteClusterInvite": {
+      "when": "Сгенерировать код приглашения для удалённого кластера по remote_id",
+      "not": "НЕ GetClusterStatus: создаёт код приглашения, а не статус узлов"
+    },
+    "GenerateSupportPacket": {
+      "when": "Скачать zip-пакет диагностики и поддержки сервера",
+      "not": "НЕ GetAppliedSchemaMigrations: zip диагностики, а не список миграций"
+    },
+    "GetAIBridgeTestHelper": {
+      "when": "Получить состояние тестового AI-bridge помощника для E2E",
+      "not": "НЕ GetAgentsStatus: тестовый помощник, а не доступность AI-моста"
+    },
+    "GetAccessControlPolicy": {
+      "when": "Получить политику контроля доступа по policy_id",
+      "not": "НЕ GetAccessControlPolicyAutocompleteFields: политика, а не поля автодополнения"
+    },
+    "GetAccessControlPolicyAutocompleteFields": {
+      "when": "Получить поля автодополнения для выражений политик доступа",
+      "not": "НЕ GetAccessControlPolicy: список полей, а не политика по policy_id"
+    },
+    "GetAgents": {
+      "when": "Получить список доступных AI-агентов, опционально для пользователя",
+      "not": "НЕ GetAgentsStatus: перечисляет агентов, а не доступность моста"
+    },
+    "GetAgentsStatus": {
+      "when": "Получить статус и доступность AI plugin bridge",
+      "not": "НЕ GetAgents: доступность моста, а не список агентов"
+    },
+    "GetAllChannels": {
+      "when": "Получить полный список каналов системы",
+      "not": "НЕ GetChannelsForUser: все каналы системы, а не каналы user_id"
+    },
+    "GetAllRoles": {
+      "when": "Получить список всех ролей системы",
+      "not": ""
+    },
+    "GetAllSharedChannels": {
+      "when": "Получить все общие каналы команды по team_id",
+      "not": "НЕ GetAllChannels: только общие каналы team_id, а не все каналы системы"
+    },
+    "GetAllTeams": {
+      "when": "Получить список команд, доступных пользователю, с пагинацией",
+      "not": "НЕ GetAllChannels: возвращает команды, а не каналы"
+    },
+    "GetAnalyticsOld": {
+      "when": "Получить аналитические показатели системы в старом формате",
+      "not": "НЕ GetAppliedSchemaMigrations: аналитика, а не список миграций схемы"
+    },
+    "GetAncillaryPermissionsPost": {
+      "when": "Получить дополнительные разрешения для подразделов консоли",
+      "not": "НЕ GetAllRoles: ancillary permissions подразделов, а не все роли"
+    },
+    "GetAppliedSchemaMigrations": {
+      "when": "Получить список применённых миграций схемы базы данных",
+      "not": "НЕ GetAnalyticsOld: список миграций, а не аналитические данные"
+    },
+    "GetAudits": {
+      "when": "Получить страницу аудиторских записей всех пользователей",
+      "not": "НЕ GetComplianceReport: общий журнал аудита, а не отчёт report_id"
+    },
+    "GetAuthorizationServerMetadata": {
+      "when": "Получить OAuth 2.0 метаданные сервера авторизации",
+      "not": "НЕ GetAuthorizedOAuthAppsForUser: метаданные сервера, а не приложения user_id"
+    },
+    "GetAuthorizedOAuthAppsForUser": {
+      "when": "Получить OAuth-приложения, авторизованные для пользователя user_id",
+      "not": "НЕ GetAuthorizationServerMetadata: приложения user_id, а не метаданные сервера"
+    },
+    "GetBot": {
+      "when": "Получить бота по его bot_user_id",
+      "not": "НЕ GetBots: один бот по bot_user_id, а не страница списка"
+    },
+    "GetBots": {
+      "when": "Получить страницу списка ботов",
+      "not": "НЕ GetBot: страница списка, а не один бот по bot_user_id"
+    },
+    "GetBrandImage": {
+      "when": "Получить загруженное изображение бренда",
+      "not": "НЕ GetClientConfig: изображение бренда, а не клиентская конфигурация"
+    },
+    "GetCELVisualAST": {
+      "when": "Построить визуальное AST для CEL-выражения политики доступа",
+      "not": "НЕ GetAccessControlPolicyAutocompleteFields: AST, а не поля автодополнения"
+    },
+    "GetCFConfig": {
+      "when": "Получить системную конфигурацию маркировки контента",
+      "not": "НЕ GetCFFlagConfig: системные настройки, а не причины флагинга"
+    },
+    "GetCFFields": {
+      "when": "Получить поля свойств для отчётов о маркировке контента",
+      "not": "НЕ GetCFPostFieldValues: список полей, а не значения для post_id"
+    },
+    "GetCFFlagConfig": {
+      "when": "Получить конфигурацию и причины маркировки контента",
+      "not": "НЕ GetCFConfig: причины флагинга, а не системные настройки уведомлений"
+    },
+    "GetCFPost": {
+      "when": "Получить помеченный пост со всем содержимым по post_id",
+      "not": "НЕ GetCFPostFieldValues: содержимое поста, а не значения его полей"
+    },
+    "GetCFPostFieldValues": {
+      "when": "Получить значения полей маркировки для поста post_id",
+      "not": "НЕ GetCFFields: значения конкретного поста, а не список доступных полей"
+    },
+    "GetCFTeamStatus": {
+      "when": "Получить статус маркировки контента для команды team_id",
+      "not": "НЕ GetCFConfig: статус team_id, а не системная конфигурация"
+    },
+    "GetCPAGroup": {
+      "when": "Получить группу свойств Custom Profile Attributes access_control",
+      "not": ""
+    },
+    "GetChannel": {
+      "when": "Получить канал по channel_id",
+      "not": "НЕ GetChannelByName: поиск по channel_id, а не по team_id и имени"
+    },
+    "GetChannelAccessControlAttributes": {
+      "when": "Получить действующие атрибуты контроля доступа канала channel_id",
+      "not": "НЕ GetAccessControlPolicy: атрибуты канала, а не политика по policy_id"
+    },
+    "GetChannelAttributeComplianceSummary": {
+      "when": "Получить сводку каналов без значения существующего поля атрибута",
+      "not": "НЕ GetChannelAttributeComplianceSummaryForNewField: по field_id, а не новое поле"
+    },
+    "GetChannelAttributeComplianceSummaryForNewField": {
+      "when": "Получить сводку каналов без значения для ещё не созданного поля",
+      "not": "НЕ GetChannelAttributeComplianceSummary: по новому полю без field_id"
+    },
+    "GetChannelByName": {
+      "when": "Получить канал по team_id и channel_name",
+      "not": "НЕ GetChannel: поиск по team_id и имени, а не по channel_id"
+    },
+    "GetChannelByNameForTeamName": {
+      "when": "Получить канал по team_name и channel_name",
+      "not": "НЕ GetChannelByName: team_name вместо team_id"
+    },
+    "GetChannelMember": {
+      "when": "Получить участника канала по channel_id и user_id",
+      "not": "НЕ GetChannelMembers: один участник user_id, а не страница списка"
+    },
+    "GetChannelMemberCountsByGroup": {
+      "when": "Получить число участников канала по группам",
+      "not": "НЕ GetChannelStats: разбивка по группам, а не общая статистика канала"
+    },
+    "GetChannelMembers": {
+      "when": "Получить страницу участников канала channel_id",
+      "not": "НЕ GetChannelMember: страница списка, а не один участник user_id"
+    },
+    "GetChannelMembersByIds": {
+      "when": "Получить участников канала по списку user_id",
+      "not": "НЕ GetChannelMembers: выборка по переданным user_id, а не страница"
+    },
+    "GetChannelMembersForUser": {
+      "when": "Получить членства и роли пользователя в каналах команды",
+      "not": "НЕ GetChannelMembersWithTeamDataForUser: только team_id, не все команды"
+    },
+    "GetChannelMembersTimezones": {
+      "when": "Получить часовые пояса участников канала channel_id",
+      "not": "НЕ GetChannelMembers: только timezones, а не участники с ролями"
+    },
+    "GetChannelMembersWithTeamDataForUser": {
+      "when": "Получить членства пользователя во всех командах с данными команд",
+      "not": "НЕ GetChannelMembersForUser: все команды, а не одна team_id"
+    },
+    "GetChannelModerations": {
+      "when": "Получить настройки модерации канала channel_id",
+      "not": "НЕ GetChannelAccessControlAttributes: модерация, а не атрибуты контроля доступа"
+    },
+    "GetChannelPoliciesForUser": {
+      "when": "Получить политики хранения данных для каналов пользователя user_id",
+      "not": "НЕ GetChannelsForRetentionPolicy: политики пользователя, а не каналы policy_id"
+    },
+    "GetChannelStats": {
+      "when": "Получить статистику канала channel_id",
+      "not": "НЕ GetChannelMemberCountsByGroup: общая статистика, а не разбивка по группам"
+    },
+    "GetChannelUnread": {
+      "when": "Получить число непрочитанных сообщений и упоминаний пользователя в канале",
+      "not": "НЕ GetChannelStats: непрочитанные user_id, а не статистика канала"
+    },
+    "GetChannelsForAccessControlPolicy": {
+      "when": "Получить каналы, к которым применена политика policy_id",
+      "not": "НЕ GetAccessControlPolicy: список каналов политики, а не сама политика"
+    },
+    "GetChannelsForRetentionPolicy": {
+      "when": "Получить каналы, к которым применена политика хранения policy_id",
+      "not": "НЕ GetChannelPoliciesForUser: каналы политики, а не политики user_id"
+    },
+    "GetChannelsForScheme": {
+      "when": "Получить страницу каналов, использующих схему scheme_id",
+      "not": "НЕ GetChannelsForTeamForUser: выборка по scheme_id, а не team_id и user_id"
+    },
+    "GetChannelsForTeamForUser": {
+      "when": "Получить каналы команды team_id для пользователя user_id",
+      "not": "НЕ GetChannelsForUser: только одна team_id, а не все команды"
+    },
+    "GetChannelsForUser": {
+      "when": "Получить все каналы всех команд, где состоит user_id",
+      "not": "НЕ GetChannelsForTeamForUser: все команды, а не одна team_id"
+    },
+    "GetChannelsMemberCount": {
+      "when": "Получить число участников для нескольких каналов по списку id",
+      "not": "НЕ GetChannelStats: member count списка, а не статистика канала"
+    },
+    "GetChannelsMissingAttributeValue": {
+      "when": "Получить список каналов без значения атрибута field_id",
+      "not": "НЕ GetChannelAttributeComplianceSummary: список каналов, а не сводка"
+    },
+    "GetClientConfig": {
+      "when": "Получить клиентскую часть конфигурации сервера",
+      "not": "НЕ GetClientLicense: конфигурация, а не лицензия клиента"
+    },
+    "GetClientLicense": {
+      "when": "Получить клиентскую часть лицензии сервера",
+      "not": "НЕ GetClientConfig: лицензия, а не конфигурация клиента"
+    },
+    "GetCloudCustomer": {
+      "when": "Получить данные облачного заказчика, привязанного к установке",
+      "not": "НЕ GetCloudProducts: данные заказчика, а не список облачных продуктов"
+    },
+    "GetCloudLimits": {
+      "when": "Получить лимиты облачного рабочего пространства",
+      "not": "НЕ GetCloudProducts: лимиты, а не список продуктов"
+    },
+    "GetCloudProducts": {
+      "when": "Получить список продуктов, предлагаемых Mattermost Cloud",
+      "not": "НЕ GetCloudLimits: продукты, а не лимиты workspace"
+    },
+    "GetClusterStatus": {
+      "when": "Получить статус узлов кластера и их здоровье",
+      "not": "НЕ GetAgentsStatus: узлы кластера, а не доступность AI-моста"
+    },
+    "GetCommandById": {
+      "when": "Получить определение слэш-команды по command_id",
+      "not": ""
+    },
+    "GetComplianceReport": {
+      "when": "Получить отчёт о соответствии по report_id",
+      "not": "НЕ GetAudits: конкретный compliance report, а не журнал аудита"
+    },
+    "GetComplianceReports": {
+      "when": "Получить список ранее созданных отчётов о соответствии с постраничной выдачей",
+      "not": "НЕ создаёт отчёт; возвращает только существующие отчёты по page и per_page"
+    },
+    "GetConfig": {
+      "when": "Получить текущую конфигурацию сервера",
+      "not": "НЕ историю; GetConfigHistory отдаёт сохранённые версии конфигурации"
+    },
+    "GetConfigHistory": {
+      "when": "Получить историю сохранённых конфигураций сервера, новые первыми",
+      "not": "НЕ текущий конфиг; GetConfig возвращает актуальные настройки"
+    },
+    "GetDataRetentionPolicies": {
+      "when": "Получить список гранулярных политик хранения данных по командам и каналам",
+      "not": "НЕ глобальную политику; GetDataRetentionPolicy отдаёт общую политику"
+    },
+    "GetDataRetentionPoliciesCount": {
+      "when": "Узнать число гранулярных политик хранения данных",
+      "not": "НЕ список политик; GetDataRetentionPolicies возвращает сами записи"
+    },
+    "GetDataRetentionPolicy": {
+      "when": "Получить глобальную политику хранения данных и сроки очистки",
+      "not": "НЕ гранулярную; GetDataRetentionPolicyByID требует policy_id"
+    },
+    "GetDataRetentionPolicyByID": {
+      "when": "Получить гранулярную политику хранения данных по policy_id",
+      "not": "НЕ глобальную; GetDataRetentionPolicy без id отдаёт общую политику"
+    },
+    "GetDefaultProfileImage": {
+      "when": "Получить сгенерированное изображение профиля пользователя user_id",
+      "not": "НЕ загруженный аватар; отдаёт только дефолтную сгенерированную картинку"
+    },
+    "GetDeletedChannelsForTeam": {
+      "when": "Получить страницу удалённых каналов команды team_id",
+      "not": "НЕ активные каналы; возвращает только удалённые каналы команды"
+    },
+    "GetDeliveryTrackingConfig": {
+      "when": "Получить конфигурацию аудита доставки постов",
+      "not": "НЕ изменяет настройки; только читает флаг, режим и id каналов"
+    },
+    "GetDrafts": {
+      "when": "Получить синхронизированные черновики пользователя user_id в команде team_id",
+      "not": "НЕ опубликованные посты; возвращает только черновики пользователя"
+    },
+    "GetEditHistoryForPost": {
+      "when": "Получить историю редактирования поста post_id",
+      "not": "НЕ текущий текст; возвращает прошлые версии правок поста"
+    },
+    "GetEmoji": {
+      "when": "Получить метаданные кастомного эмодзи по emoji_id",
+      "not": "НЕ по имени; GetEmojiByName ищет по emoji_name"
+    },
+    "GetEmojiByName": {
+      "when": "Получить метаданные кастомного эмодзи по имени emoji_name",
+      "not": "НЕ по id; GetEmoji принимает только emoji_id"
+    },
+    "GetEmojiImage": {
+      "when": "Получить картинку кастомного эмодзи по emoji_id",
+      "not": "НЕ метаданные; GetEmoji возвращает только JSON-описание эмодзи"
+    },
+    "GetEmojiList": {
+      "when": "Получить страницу списка всех кастомных эмодзи с сортировкой",
+      "not": "НЕ по именам; GetEmojisByNames ищет конкретные переданные эмодзи"
+    },
+    "GetEmojisByNames": {
+      "when": "Получить кастомные эмодзи по переданному списку имён",
+      "not": "НЕ весь список; GetEmojiList отдаёт страницу всех эмодзи"
+    },
+    "GetEndpointForInstallationInformation": {
+      "when": "Получить данные об установке Cloud-инсталляции",
+      "not": "НЕ IP-фильтры; GetIPFilters возвращает фильтры воркспейса"
+    },
+    "GetEntityCard": {
+      "when": "Получить карточку обнаруженной сущности по type_id или post_id",
+      "not": "НЕ поиск сущностей; отдаёт карточку одной сущности через плагин"
+    },
+    "GetEnvironmentConfig": {
+      "when": "Узнать, какие настройки конфигурации заданы через переменные окружения",
+      "not": "НЕ значения настроек; GetConfig возвращает сами значения конфигурации"
+    },
+    "GetFile": {
+      "when": "Скачать содержимое файла по file_id",
+      "not": "НЕ метаданные; GetFileInfo возвращает только информацию о файле"
+    },
+    "GetFileInfo": {
+      "when": "Получить метаданные файла file_id",
+      "not": "НЕ содержимое файла; GetFile скачивает сам файл"
+    },
+    "GetFileInfosForPost": {
+      "when": "Получить метаданные всех файлов, прикреплённых к посту post_id",
+      "not": "НЕ один файл; GetFileInfo требует file_id"
+    },
+    "GetFileLink": {
+      "when": "Получить публичную ссылку на файл file_id для доступа без входа",
+      "not": "НЕ скачивание; GetFilePublic отдаёт сам файл по публичному пути"
+    },
+    "GetFilePreview": {
+      "when": "Получить превью файла file_id",
+      "not": "НЕ миниатюру; GetFileThumbnail отдаёт thumbnail"
+    },
+    "GetFilePublic": {
+      "when": "Скачать файл по публичному пути без авторизации",
+      "not": "НЕ ссылку; GetFileLink возвращает публичный URL"
+    },
+    "GetFileThumbnail": {
+      "when": "Получить миниатюру (thumbnail) файла file_id",
+      "not": "НЕ превью; GetFilePreview возвращает превью файла"
+    },
+    "GetFlaggedPostsForUser": {
+      "when": "Получить помеченные (flagged) посты пользователя user_id",
+      "not": "НЕ все посты; возвращает только помеченные пользователем посты"
+    },
+    "GetGroup": {
+      "when": "Получить группу по group_id",
+      "not": "НЕ список групп; GetGroups возвращает перечень групп"
+    },
+    "GetGroupMessageMembersCommonTeams": {
+      "when": "Получить общие команды участников группового канала channel_id",
+      "not": "НЕ команды группы; GetGroupsByTeam работает с group_id"
+    },
+    "GetGroupStats": {
+      "when": "Получить статистику группы group_id",
+      "not": "НЕ участников; GetGroupUsers возвращает список пользователей группы"
+    },
+    "GetGroupSyncableForChannelId": {
+      "when": "Получить связку группы group_id с каналом channel_id",
+      "not": "НЕ список каналов; GetGroupSyncablesChannels отдаёт все связки группы"
+    },
+    "GetGroupSyncableForTeamId": {
+      "when": "Получить связку группы group_id с командой team_id",
+      "not": "НЕ список команд; GetGroupSyncablesTeams отдаёт все связки группы"
+    },
+    "GetGroupSyncablesChannels": {
+      "when": "Получить список каналов, синхронизированных с группой group_id",
+      "not": "НЕ один канал; GetGroupSyncableForChannelId требует channel_id"
+    },
+    "GetGroupSyncablesTeams": {
+      "when": "Получить список команд, синхронизированных с группой group_id",
+      "not": "НЕ одна команда; GetGroupSyncableForTeamId требует team_id"
+    },
+    "GetGroupUsers": {
+      "when": "Получить список пользователей группы group_id",
+      "not": "НЕ статистику; GetGroupStats возвращает агрегаты группы"
+    },
+    "GetGroups": {
+      "when": "Получить список всех групп, не привязанных к каналу или команде",
+      "not": "НЕ группы канала; GetGroupsByChannel требует channel_id"
+    },
+    "GetGroupsAssociatedToChannelsByTeam": {
+      "when": "Получить группы команды team_id, сгруппированные по каналам",
+      "not": "НЕ группы одного канала; GetGroupsByChannel работает по channel_id"
+    },
+    "GetGroupsByChannel": {
+      "when": "Получить список групп, связанных с каналом channel_id",
+      "not": "НЕ по команде; GetGroupsByTeam принимает team_id"
+    },
+    "GetGroupsByNames": {
+      "when": "Получить группы по переданному списку имён",
+      "not": "НЕ все группы; GetGroups возвращает полный список групп"
+    },
+    "GetGroupsByTeam": {
+      "when": "Получить список групп, связанных с командой team_id",
+      "not": "НЕ по каналу; GetGroupsByChannel принимает channel_id"
+    },
+    "GetGroupsByUserId": {
+      "when": "Получить список групп, в которых состоит пользователь user_id",
+      "not": "НЕ участники группы; GetGroupUsers принимает group_id"
+    },
+    "GetHealthFindings": {
+      "when": "Получить находки последней проверки здоровья сервера",
+      "not": "НЕ логи; GetLogs возвращает строки серверных логов"
+    },
+    "GetHistoricalConfig": {
+      "when": "Получить сохранённую конфигурацию по config_id",
+      "not": "НЕ текущую; GetConfig возвращает актуальную конфигурацию"
+    },
+    "GetIPFilters": {
+      "when": "Получить список IP-фильтров воркспейса",
+      "not": "НЕ инсталляция; GetEndpointForInstallationInformation даёт данные Cloud"
+    },
+    "GetImageByUrl": {
+      "when": "Загрузить изображение через прокси по переданному URL",
+      "not": "НЕ файл по id; GetFile принимает file_id"
+    },
+    "GetIncomingWebhook": {
+      "when": "Получить входящий вебхук по hook_id",
+      "not": "НЕ список; GetIncomingWebhooks возвращает страницу всех вебхуков"
+    },
+    "GetIncomingWebhooks": {
+      "when": "Получить страницу списка входящих вебхуков с фильтром по команде",
+      "not": "НЕ один вебхук; GetIncomingWebhook требует hook_id"
+    },
+    "GetJob": {
+      "when": "Получить одну задачу (job) по job_id",
+      "not": "НЕ список; GetJobs возвращает страницу всех задач"
+    },
+    "GetJobs": {
+      "when": "Получить страницу всех задач (jobs) с фильтрами",
+      "not": "НЕ по типу; GetJobsByType требует job_type в пути"
+    },
+    "GetJobsByType": {
+      "when": "Получить страницу задач указанного job_type",
+      "not": "НЕ все задачи; GetJobs не задаёт тип в пути"
+    },
+    "GetKnownUsers": {
+      "when": "Получить id пользователей, имеющих общие каналы с текущим",
+      "not": "НЕ всех пользователей; возвращает только связанных по общим каналам"
+    },
+    "GetLLMServices": {
+      "when": "Получить список доступных LLM-сервисов, опционально для user_id",
+      "not": "НЕ чаты; отдаёт только каталог сервисов плагина"
+    },
+    "GetLatestVersion": {
+      "when": "Получить метаданные последнего публичного релиза сервера с GitHub",
+      "not": "НЕ текущую версию; возвращает данные последнего публичного релиза"
+    },
+    "GetLdapGroups": {
+      "when": "Получить список LDAP-групп",
+      "not": "НЕ группы Mattermost; GetGroups возвращает группы системы"
+    },
+    "GetLicenseLoadMetric": {
+      "when": "Получить метрику нагрузки лицензии по MAU к числу лицензий",
+      "not": "НЕ лицензию; возвращает только числовую метрику нагрузки"
+    },
+    "GetLoginType": {
+      "when": "Узнать auth_service пользователя для выбора способа входа",
+      "not": "НЕ вход; не аутентифицирует, только сообщает тип авторизации"
+    },
+    "GetLogs": {
+      "when": "Получить страницу серверных логов",
+      "not": "НЕ находки здоровья; GetHealthFindings возвращает диагностику"
+    },
+    "GetManagedCategories": {
+      "when": "Получить маппинг каналов команды team_id на управляемые категории",
+      "not": "НЕ обычные категории; возвращает только managed-категории каналов"
+    },
+    "GetMarketplacePlugins": {
+      "when": "Получить список плагинов маркетплейса с локальными и встроенными",
+      "not": "НЕ установленные плагины; объединяет маркетплейс, локальные и встроенные"
+    },
+    "GetMarketplaceVisitedByAdmin": {
+      "when": "Узнать, посещал ли админ Plugin Marketplace",
+      "not": "GetOnboardingComplete — про онбординг, не про визит в маркетплейс"
+    },
+    "GetNonCompliantUserAccessTokenCount": {
+      "when": "Посчитать активные токены, нарушающие лимит срока жизни",
+      "not": "GetSessions — список сессий пользователя, не счётчик токенов"
+    },
+    "GetNotices": {
+      "when": "Получить уведомления продукта для пользователя в команде",
+      "not": "Требует team_id; GetPing — проверка здоровья сервера"
+    },
+    "GetOAuthApp": {
+      "when": "Получить OAuth-приложение по app_id вместе с секретом",
+      "not": "GetOAuthAppInfo отдаёт публичные данные с пустым секретом"
+    },
+    "GetOAuthAppInfo": {
+      "when": "Получить публичную информацию об OAuth-приложении",
+      "not": "GetOAuthApp требует manage_oauth и возвращает секрет"
+    },
+    "GetOAuthApps": {
+      "when": "Получить страницу зарегистрированных OAuth-приложений",
+      "not": "GetOAuthApp — одно приложение по app_id, не страница"
+    },
+    "GetOnboardingComplete": {
+      "when": "Проверить, завершён ли онбординг первого админа",
+      "not": "GetMarketplaceVisitedByAdmin — про визит в маркетплейс"
+    },
+    "GetOutgoingOAuthConnection": {
+      "when": "Получить исходящее OAuth-соединение по id",
+      "not": "GetOutgoingWebhook — про вебхуки, не OAuth-соединения"
+    },
+    "GetOutgoingWebhook": {
+      "when": "Получить исходящий вебхук по hook_id",
+      "not": "GetOutgoingWebhooks возвращает список с фильтром team_id/channel_id"
+    },
+    "GetOutgoingWebhooks": {
+      "when": "Получить список исходящих вебхуков с фильтром по команде или каналу",
+      "not": "GetOutgoingWebhook — один вебхук по hook_id, не список"
+    },
+    "GetPing": {
+      "when": "Проверить, что сервер запущен и здоров",
+      "not": "GetServerBusyExpires — про флаг занятости, не здоровье сервера"
+    },
+    "GetPinnedPosts": {
+      "when": "Получить закреплённые посты канала",
+      "not": "GetPostsForChannel отдаёт все посты канала, не только закреплённые"
+    },
+    "GetPluginStatuses": {
+      "when": "Получить статусы плагинов в кластере",
+      "not": "GetPlugins отдаёт манифесты плагинов, а не статусы"
+    },
+    "GetPlugins": {
+      "when": "Получить активные и неактивные манифесты плагинов",
+      "not": "GetPluginStatuses — только статусы, без манифестов"
+    },
+    "GetPost": {
+      "when": "Получить один пост по post_id",
+      "not": "GetPostThread добавляет остальные посты ветки"
+    },
+    "GetPostInfo": {
+      "when": "Получить метаданные и права доступа к посту",
+      "not": "GetPost возвращает сам пост, а не метаданные о нём"
+    },
+    "GetPostThread": {
+      "when": "Получить пост вместе со всей веткой ответов",
+      "not": "GetPost — только один пост без ответов ветки"
+    },
+    "GetPostsAroundLastUnread": {
+      "when": "Получить посты вокруг первого непрочитанного в канале",
+      "not": "GetPostsForChannel — страница всех постов, не вокруг непрочитанного"
+    },
+    "GetPostsForChannel": {
+      "when": "Получить страницу постов канала",
+      "not": "GetPostsForReporting — курсорная пагинация для отчётов"
+    },
+    "GetPostsForReporting": {
+      "when": "Получить посты канала курсором для отчётов и аудита",
+      "not": "GetPostsForChannel — page/per_page, не курсорная пагинация"
+    },
+    "GetPreferences": {
+      "when": "Получить все предпочтения пользователя",
+      "not": "GetPreferencesByCategory — только одна категория предпочтений"
+    },
+    "GetPreferencesByCategory": {
+      "when": "Получить предпочтения пользователя в категории",
+      "not": "GetPreferencesByCategoryByName — одно предпочтение по имени"
+    },
+    "GetPreferencesByCategoryByName": {
+      "when": "Получить одно предпочтение по категории и имени",
+      "not": "GetPreferencesByCategory — вся категория, а не одно имя"
+    },
+    "GetPrevTrialLicense": {
+      "when": "Получить последнюю использованную триальную лицензию",
+      "not": "НЕ текущая лицензия; возвращает прошлую триальную лицензию"
+    },
+    "GetPreviewModalData": {
+      "when": "Получить данные модального окна cloud preview из S3",
+      "not": "Требует Cloud Preview окружение; GetPing — здоровье сервера"
+    },
+    "GetPrivateChannelsForTeam": {
+      "when": "Получить страницу приватных каналов команды",
+      "not": "GetPublicChannelsForTeam — публичные каналы, не приватные"
+    },
+    "GetProfileImage": {
+      "when": "Получить файл изображения профиля пользователя",
+      "not": "НЕ метаданные пользователя; возвращает картинку по user_id"
+    },
+    "GetPropertyFieldOptions": {
+      "when": "Получить страницу опций поля свойств по курсору",
+      "not": "GetPropertyFieldOptionsInUse — только используемые опции"
+    },
+    "GetPropertyFieldOptionsInUse": {
+      "when": "Узнать, какие опции поля используются и потому не удаляются",
+      "not": "GetPropertyFieldOptions — все опции, не только занятые"
+    },
+    "GetPropertyFieldValueCount": {
+      "when": "Посчитать живые значения поля свойств",
+      "not": "GetPropertyValues — сами значения, а не их количество"
+    },
+    "GetPropertyFields": {
+      "when": "Получить поля свойств группы и типа объекта",
+      "not": "GetPropertyFieldOptions — опции одного поля, не список полей"
+    },
+    "GetPropertyValues": {
+      "when": "Получить значения свойств для target_id",
+      "not": "GetPropertyFieldValueCount — только счётчик, не значения"
+    },
+    "GetPublicChannelsByIdsForTeam": {
+      "when": "Получить публичные каналы команды по списку id",
+      "not": "GetPublicChannelsForTeam — страница всех, не выборка по id"
+    },
+    "GetPublicChannelsForTeam": {
+      "when": "Получить страницу публичных каналов команды",
+      "not": "GetPublicChannelsByIdsForTeam — выборка по id, не страница"
+    },
+    "GetReactions": {
+      "when": "Получить реакции всех пользователей на пост",
+      "not": "GetPost — сам пост, без списка реакций"
+    },
+    "GetRecap": {
+      "when": "Получить свой recap по id со сводками каналов",
+      "not": "GetRecapsForUser — список recaps, не один по recap_id"
+    },
+    "GetRecapLimitStatus": {
+      "when": "Узнать лимиты и остаток генерации recap для себя",
+      "not": "GetRecapsForUser — сами recap, а не лимиты"
+    },
+    "GetRecapsForUser": {
+      "when": "Получить список своих recap",
+      "not": "GetRecap — один recap по recap_id, не список"
+    },
+    "GetRecommendedChannelsForTeam": {
+      "when": "Получить рекомендованные публичные каналы по политикам",
+      "not": "GetPublicChannelsForTeam — все публичные, без фильтра политик"
+    },
+    "GetRedirectLocation": {
+      "when": "Получить целевой адрес редиректа по параметру запроса",
+      "not": "НЕ канал и не пост; отдельный endpoint redirect_location"
+    },
+    "GetRemoteCluster": {
+      "when": "Получить данные удалённого кластера по remote_id",
+      "not": "GetRemoteClusterInfo — урезанное инфо для обычного пользователя"
+    },
+    "GetRemoteClusterInfo": {
+      "when": "Получить инфо об удалённом кластере для пользователя",
+      "not": "GetRemoteCluster требует manage_secure_connections"
+    },
+    "GetRemoteClusters": {
+      "when": "Получить список удалённых кластеров",
+      "not": "GetRemoteCluster — один кластер по remote_id, не список"
+    },
+    "GetRole": {
+      "when": "Получить роль по role_id",
+      "not": "GetRoleByName ищет по имени роли, а не по id"
+    },
+    "GetRoleByName": {
+      "when": "Получить роль по имени",
+      "not": "GetRole ищет по role_id, а не по имени"
+    },
+    "GetRolesByNames": {
+      "when": "Получить несколько ролей по списку имён",
+      "not": "GetRoleByName — одна роль, не список имён"
+    },
+    "GetSamlCertificateStatus": {
+      "when": "Проверить статус загруженных сертификатов SAML",
+      "not": "GetSamlMetadata отдаёт метаданные, не статус сертификатов"
+    },
+    "GetSamlMetadata": {
+      "when": "Получить SAML-метаданные сервера",
+      "not": "GetSamlMetadataFromIdp тянет метаданные из Identity Provider"
+    },
+    "GetSamlMetadataFromIdp": {
+      "when": "Получить SAML-метаданные из Identity Provider",
+      "not": "GetSamlMetadata отдаёт метаданные самого сервера"
+    },
+    "GetScheduledRecap": {
+      "when": "Получить своё запланированное recap по id",
+      "not": "GetScheduledRecaps — список, не один по scheduled_recap_id"
+    },
+    "GetScheduledRecaps": {
+      "when": "Получить список своих запланированных recap",
+      "not": "GetScheduledRecap — один по scheduled_recap_id, не список"
+    },
+    "GetScheme": {
+      "when": "Получить схему по scheme_id",
+      "not": "GetSchemes — страница схем, а не одна схема"
+    },
+    "GetSchemes": {
+      "when": "Получить страницу схем",
+      "not": "GetScheme — одна схема по scheme_id, не страница"
+    },
+    "GetServerBusyExpires": {
+      "when": "Узнать, когда истечёт флаг занятости сервера",
+      "not": "GetPing — здоровье сервера, не флаг занятости"
+    },
+    "GetServerLimits": {
+      "when": "Получить лимиты сервера",
+      "not": "GetRecapLimitStatus — лимиты recap пользователя, не сервера"
+    },
+    "GetSessionAttributesManifest": {
+      "when": "Получить манифест атрибутов сессии для платформы клиента",
+      "not": "GetSessions — список сессий пользователя, не манифест"
+    },
+    "GetSessions": {
+      "when": "Получить сессии пользователя по user_id",
+      "not": "GetSessionAttributesManifest — манифест атрибутов, не сессии"
+    },
+    "GetSharedChannelRemotes": {
+      "when": "Получить удалённые кластеры для общего канала",
+      "not": "GetSharedChannelRemotesByRemoteCluster — по remote_id, не channel_id"
+    },
+    "GetSharedChannelRemotesByRemoteCluster": {
+      "when": "Получить каналы, общие с кластером, по remote_id",
+      "not": "GetSharedChannelRemotes — по channel_id, а не по кластеру"
+    },
+    "GetSidebarCategoriesForTeamForUser": {
+      "when": "Получить категории сайдбара пользователя в команде",
+      "not": "GetPrivateChannelsForTeam — каналы, не категории сайдбара"
+    },
+    "GetSidebarCategoryForTeamForUser": {
+      "when": "Получить одну категорию боковой панели пользователя в команде по category_id",
+      "not": "НЕ порядок; GetSidebarCategoryOrderForTeamForUser отдаёт массив id"
+    },
+    "GetSidebarCategoryOrderForTeamForUser": {
+      "when": "Получить порядок категорий боковой панели пользователя в команде",
+      "not": "НЕ одну категорию; GetSidebarCategoryForTeamForUser требует category_id"
+    },
+    "GetSubscription": {
+      "when": "Получить данные облачной подписки этой установки",
+      "not": ""
+    },
+    "GetSupportedTimezone": {
+      "when": "Получить список поддерживаемых сервером часовых поясов",
+      "not": ""
+    },
+    "GetSystemPropertyValues": {
+      "when": "Получить системные значения свойств группы для самого инстанса",
+      "not": "НЕ значения объекта с target_id: для system тот маршрут даёт 400"
+    },
+    "GetTeam": {
+      "when": "Получить команду по её team_id",
+      "not": "НЕ по имени; GetTeamByName ищет по team_name"
+    },
+    "GetTeamAccessControlAttributes": {
+      "when": "Получить атрибуты access control политики команды",
+      "not": "НЕ саму политику; GetTeamAccessControlPolicy возвращает policy"
+    },
+    "GetTeamAccessControlPolicy": {
+      "when": "Получить access control политику команды team_id",
+      "not": "НЕ атрибуты; GetTeamAccessControlAttributes отдаёт карту атрибутов"
+    },
+    "GetTeamByName": {
+      "when": "Получить команду по её имени team_name",
+      "not": "НЕ по team_id; GetTeam ищет по идентификатору"
+    },
+    "GetTeamIcon": {
+      "when": "Получить иконку команды по team_id",
+      "not": "НЕ метаданные; GetTeam возвращает саму команду"
+    },
+    "GetTeamInviteInfo": {
+      "when": "Получить имя, описание и id команды по invite_id",
+      "not": "НЕ требует аутентификации, в отличие от GetTeam"
+    },
+    "GetTeamMember": {
+      "when": "Получить участника команды по team_id и user_id",
+      "not": "НЕ список; GetTeamMembers отдаёт страницу участников"
+    },
+    "GetTeamMembers": {
+      "when": "Получить страницу участников команды team_id",
+      "not": "НЕ одного; GetTeamMember требует user_id"
+    },
+    "GetTeamMembersByIds": {
+      "when": "Получить участников команды по переданному массиву user_ids",
+      "not": "НЕ пагинация; GetTeamMembers листает всех без списка id"
+    },
+    "GetTeamMembersForUser": {
+      "when": "Получить команды и роли членства для user_id",
+      "not": "НЕ участников команды; GetTeamMembers идёт от team_id"
+    },
+    "GetTeamPoliciesForUser": {
+      "when": "Получить retention-политики команд пользователя user_id",
+      "not": "НЕ команды политики; GetTeamsForRetentionPolicy идёт от policy_id"
+    },
+    "GetTeamStats": {
+      "when": "Получить статистику команды по team_id",
+      "not": "НЕ непрочитанные; GetTeamUnread считает для user_id"
+    },
+    "GetTeamUnread": {
+      "when": "Получить счётчики непрочитанного в одной команде для пользователя",
+      "not": "НЕ по всем командам; GetTeamsUnreadForUser агрегирует все"
+    },
+    "GetTeamsForRetentionPolicy": {
+      "when": "Получить команды, на которые действует retention-политика policy_id",
+      "not": "НЕ политики пользователя; GetTeamPoliciesForUser идёт от user_id"
+    },
+    "GetTeamsForScheme": {
+      "when": "Получить страницу команд, использующих схему scheme_id",
+      "not": "НЕ участников; GetTeamMembers идёт от team_id"
+    },
+    "GetTeamsForUser": {
+      "when": "Получить список команд пользователя user_id",
+      "not": "НЕ роли членства; GetTeamMembersForUser отдаёт записи членства"
+    },
+    "GetTeamsUnreadForUser": {
+      "when": "Получить непрочитанные по всем командам пользователя",
+      "not": "НЕ одна команда; GetTeamUnread требует team_id"
+    },
+    "GetTermsOfService": {
+      "when": "Получить текущий текст условий обслуживания сервера",
+      "not": "НЕ согласие пользователя; GetUserTermsOfService требует user_id"
+    },
+    "GetTotalUsersStats": {
+      "when": "Получить общее число пользователей в системе",
+      "not": "НЕ с фильтрами; GetTotalUsersStatsFiltered принимает фильтры"
+    },
+    "GetTotalUsersStatsFiltered": {
+      "when": "Посчитать пользователей системы, подходящих под заданные фильтры",
+      "not": "НЕ общий счёт; GetTotalUsersStats работает без фильтров"
+    },
+    "GetUpload": {
+      "when": "Получить сессию загрузки по upload_id",
+      "not": "НЕ все сессии; GetUploadsForUser требует user_id"
+    },
+    "GetUploadsForUser": {
+      "when": "Получить все сессии загрузок пользователя user_id",
+      "not": "НЕ одна; GetUpload ищет по upload_id"
+    },
+    "GetUser": {
+      "when": "Получить пользователя по user_id",
+      "not": "НЕ по email или логину; GetUserByEmail и GetUserByUsername ищут иначе"
+    },
+    "GetUserAccessToken": {
+      "when": "Получить метаданные токена доступа по token_id",
+      "not": "НЕ список; GetUserAccessTokensForUser требует user_id"
+    },
+    "GetUserAccessTokens": {
+      "when": "Получить страницу всех токенов доступа в системе",
+      "not": "НЕ токены одного; GetUserAccessTokensForUser идёт от user_id"
+    },
+    "GetUserAccessTokensForUser": {
+      "when": "Получить токены доступа конкретного пользователя user_id",
+      "not": "НЕ один; GetUserAccessToken требует token_id"
+    },
+    "GetUserAudits": {
+      "when": "Получить список аудитов пользователя user_id",
+      "not": ""
+    },
+    "GetUserByAuthData": {
+      "when": "Найти пользователя по его внешнему auth data",
+      "not": "НЕ по email; GetUserByEmail ищет по email"
+    },
+    "GetUserByEmail": {
+      "when": "Найти пользователя по адресу электронной почты",
+      "not": "НЕ по логину; GetUserByUsername ищет по username"
+    },
+    "GetUserByUsername": {
+      "when": "Найти пользователя по логину username",
+      "not": "НЕ по email; GetUserByEmail ищет по email"
+    },
+    "GetUserCountForReporting": {
+      "when": "Посчитать пользователей по фильтру для админ-отчёта",
+      "not": "НЕ список; GetUsersForReporting возвращает страницу пользователей"
+    },
+    "GetUserScheduledPosts": {
+      "when": "Получить отложенные посты пользователя в команде team_id",
+      "not": ""
+    },
+    "GetUserStatus": {
+      "when": "Получить статус пользователя по user_id",
+      "not": "НЕ пакетно; GetUsersStatusesByIds принимает список id"
+    },
+    "GetUserTermsOfService": {
+      "when": "Получить последнее принятие условий пользователем user_id",
+      "not": "НЕ текст условий; GetTermsOfService возвращает документ"
+    },
+    "GetUserThread": {
+      "when": "Получить один отслеживаемый пользователем тред по thread_id",
+      "not": "НЕ все треды; GetUserThreads возвращает список"
+    },
+    "GetUserThreads": {
+      "when": "Получить все треды, отслеживаемые пользователем в команде",
+      "not": "НЕ один; GetUserThread требует thread_id"
+    },
+    "GetUsers": {
+      "when": "Получить страницу пользователей с фильтром по команде или каналу",
+      "not": "НЕ по списку id; GetUsersByIds принимает массив"
+    },
+    "GetUsersByGroupChannelIds": {
+      "when": "Получить участников для каждого переданного group channel id",
+      "not": "НЕ по user_id; GetUsersByIds принимает список пользователей"
+    },
+    "GetUsersByIds": {
+      "when": "Получить пользователей по массиву user_ids",
+      "not": "НЕ по логинам; GetUsersByUsernames принимает usernames"
+    },
+    "GetUsersByUsernames": {
+      "when": "Получить пользователей по массиву логинов",
+      "not": "НЕ по id; GetUsersByIds принимает user_ids"
+    },
+    "GetUsersForReporting": {
+      "when": "Получить страницу пользователей для админского отчёта",
+      "not": "НЕ счёт; GetUserCountForReporting возвращает только число"
+    },
+    "GetUsersStatusesByIds": {
+      "when": "Получить статусы нескольких пользователей по списку id",
+      "not": "НЕ один; GetUserStatus требует один user_id"
+    },
+    "GetUsersWithInvalidEmails": {
+      "when": "Получить пользователей с невалидными email",
+      "not": "НЕ все пользователи; GetUsers не фильтрует по валидности email"
+    },
+    "GetWebappPlugins": {
+      "when": "Получить список установленных и активных веб-плагинов",
+      "not": "НЕ установка; InstallMarketplacePlugin ставит плагин"
+    },
+    "HeadFile": {
+      "when": "Проверить файл по file_id и вернуть только заголовки",
+      "not": "НЕ тело файла; HeadFilePreview проверяет превью"
+    },
+    "HeadFilePreview": {
+      "when": "Проверить превью файла и вернуть только заголовки",
+      "not": "НЕ оригинал; HeadFile проверяет сам файл"
+    },
+    "HeadFilePublic": {
+      "when": "Проверить публичный файл по file_id и вернуть заголовки",
+      "not": "НЕ требует прав, в отличие от HeadFile"
+    },
+    "HeadFileThumbnail": {
+      "when": "Проверить миниатюру файла и вернуть только заголовки",
+      "not": "НЕ превью; HeadFilePreview проверяет превью-версию"
+    },
+    "InstallMarketplacePlugin": {
+      "when": "Установить плагин из маркетплейса сервера",
+      "not": "НЕ по URL; InstallPluginFromUrl ставит .tar.gz по ссылке"
+    },
+    "InstallPluginFromUrl": {
+      "when": "Установить плагин из .tar.gz по указанному URL",
+      "not": "НЕ из маркетплейса; InstallMarketplacePlugin ставит по id плагина"
+    },
+    "InvalidateCaches": {
+      "when": "Сбросить все кеши сервера",
+      "not": ""
+    },
+    "InvalidateEmailInvites": {
+      "when": "Аннулировать активные email-приглашения в команды",
+      "not": "НЕ создаёт; InviteUsersToTeam рассылает приглашения"
+    },
+    "InviteGuestsToTeam": {
+      "when": "Пригласить гостей по email в каналы команды",
+      "not": "НЕ обычные пользователи; InviteUsersToTeam приглашает не гостей"
+    },
+    "InviteRemoteClusterToChannel": {
+      "when": "Пригласить удалённый кластер в канал channel_id",
+      "not": "НЕ людей; InviteGuestsToTeam приглашает по email"
+    },
+    "InviteUsersToTeam": {
+      "when": "Пригласить пользователей по email в команду team_id",
+      "not": "НЕ гости; InviteGuestsToTeam приглашает гостей в каналы"
+    },
+    "KeepCFPost": {
+      "when": "Одобрить помеченный пост, оставив его без изменений после ревью",
+      "not": ""
+    },
+    "LinkGroupSyncableForChannel": {
+      "when": "Привязать канал к группе синхронизации",
+      "not": "НЕ команда; LinkGroupSyncableForTeam привязывает team_id"
+    },
+    "LinkGroupSyncableForTeam": {
+      "when": "Привязать команду к группе синхронизации",
+      "not": "НЕ канал; LinkGroupSyncableForChannel привязывает channel_id"
+    },
+    "LinkLdapGroup": {
+      "when": "Привязать LDAP-группу по remote_id к группе Mattermost",
+      "not": "НЕ канал/команда; объект — внешняя LDAP-группа по remote_id"
+    },
+    "ListAllCPAFields": {
+      "when": "Получить все поля Custom Profile Attributes с их описаниями",
+      "not": "НЕ значения; ListCPAValues возвращает значения по пользователю"
+    },
+    "ListAutocompleteCommands": {
+      "when": "Перечислить команды автодополнения слеш-команд в команде",
+      "not": "НЕ подсказки; ListCommandAutocompleteSuggestions даёт autocomplete-данные"
+    },
+    "ListCPAValues": {
+      "when": "Получить значения Custom Profile Attributes указанного пользователя",
+      "not": "НЕ поля; ListAllCPAFields возвращает определения полей"
+    },
+    "ListChannelBookmarksForChannel": {
+      "when": "Получить закладки канала по channel_id",
+      "not": ""
+    },
+    "ListCommandAutocompleteSuggestions": {
+      "when": "Получить autocomplete-данные слеш-команд команды",
+      "not": "НЕ список команд; ListAutocompleteCommands перечисляет автодополнение"
+    },
+    "ListCommands": {
+      "when": "Перечислить слеш-команды команды с полными объектами",
+      "not": "НЕ autocomplete; ListAutocompleteCommands даёт только слова автодополнения"
+    },
+    "ListExports": {
+      "when": "Получить список файлов экспорта данных",
+      "not": "НЕ импорт; ListImports перечисляет файлы импорта"
+    },
+    "ListImports": {
+      "when": "Получить список файлов импорта данных",
+      "not": "НЕ экспорт; ListExports перечисляет файлы экспорта"
+    },
+    "ListOutgoingOAuthConnections": {
+      "when": "Перечислить все исходящие OAuth-подключения",
+      "not": ""
+    },
+    "LogCleanup": {
+      "when": "Записать аудит-событие очистки кэша в ephemeral mode",
+      "not": "НЕ purge; LogOfflinePurge логирует офлайн-очистку"
+    },
+    "LogOfflinePurge": {
+      "when": "Записать аудит-событие офлайн-очистки в ephemeral mode",
+      "not": "НЕ cleanup; LogCleanup логирует очистку кэша"
+    },
+    "LogSessionWipe": {
+      "when": "Записать аудит-событие локального стирания сессии клиентом",
+      "not": "НЕ cleanup/purge; подтверждает стирание отозванной сессии"
+    },
+    "Login": {
+      "when": "Войти на сервер по учётным данным и получить сессию",
+      "not": "НЕ Logout; LoginWithDesktopToken входит по desktop-токену"
+    },
+    "LoginByCwsToken": {
+      "when": "Авто-вход по токену CWS с проверкой CWS_CLOUD_LOGIN_ID",
+      "not": "НЕ по логину; LoginByCwsToken требует CWS login_id"
+    },
+    "LoginIntune": {
+      "when": "Войти мобильному клиенту по токену Microsoft Intune MAM",
+      "not": "НЕ по паролю; LoginIntune требует токен Entra ID"
+    },
+    "LoginSSOCodeExchange": {
+      "when": "Обменять короткий SSO login_code на токены сессии",
+      "not": "НЕ прямой SSO; требует login_code, устаревшая операция"
+    },
+    "LoginWithDesktopToken": {
+      "when": "Войти на сервер по краткоживущему desktop-токену",
+      "not": "НЕ по паролю; требует desktop token вместо учётных данных"
+    },
+    "Logout": {
+      "when": "Завершить текущую сессию пользователя на сервере",
+      "not": "НЕ Login; Logout уничтожает активную сессию"
+    },
+    "LookupInteractiveDialog": {
+      "when": "Получить динамические элементы интерактивного диалога",
+      "not": "НЕ открывает; OpenInteractiveDialog показывает диалог по trigger_id"
+    },
+    "ManualTest": {
+      "when": "Запустить ручные тестовые хелперы при EnableTesting",
+      "not": ""
+    },
+    "MarkAllDirectMessagesRead": {
+      "when": "Отметить все личные и групповые сообщения прочитанными",
+      "not": "НЕ каналы команды; только direct и group"
+    },
+    "MarkAllTeamChannelsRead": {
+      "when": "Отметить все каналы и треды команды прочитанными",
+      "not": "НЕ личные; MarkAllDirectMessagesRead — только direct/group"
+    },
+    "MarkChannelsReadForUser": {
+      "when": "Отметить указанный список каналов прочитанными для пользователя",
+      "not": "НЕ вся команда; MarkAllTeamChannelsRead — все каналы команды"
+    },
+    "MarkNoticesViewed": {
+      "when": "Отметить системные уведомления просмотренными текущим пользователем",
+      "not": "НЕ рекапы; MarkRecapsAsViewed работает с recap"
+    },
+    "MarkRecapAsRead": {
+      "when": "Отметить один recap прочитанным по recap_id",
+      "not": "НЕ массово; MarkRecapsAsViewed отмечает все рекапы"
+    },
+    "MarkRecapsAsViewed": {
+      "when": "Отметить все завершённые рекапы пользователя просмотренными",
+      "not": "НЕ один recap; MarkRecapAsRead требует recap_id"
+    },
+    "MigrateAuthToLdap": {
+      "when": "Перевести аккаунты пользователей на LDAP-аутентификацию",
+      "not": "НЕ SAML; MigrateAuthToSaml мигрирует на SAML"
+    },
+    "MigrateAuthToSaml": {
+      "when": "Перевести аккаунты пользователей на SAML-аутентификацию",
+      "not": "НЕ LDAP; MigrateAuthToLdap мигрирует на LDAP"
+    },
+    "MigrateConfig": {
+      "when": "Перенести хранилище конфигурации между бэкендами",
+      "not": "НЕ PatchConfig; меняет бэкенд хранилища, а не значения"
+    },
+    "MigrateIdLdap": {
+      "when": "Сменить LDAP IdAttribute на новое значение",
+      "not": "НЕ MigrateAuthToLdap; меняет IdAttribute, а не провайдера"
+    },
+    "MoveChannel": {
+      "when": "Переместить канал в другую команду",
+      "not": "НЕ PatchChannel; меняет team канала, а не его поля"
+    },
+    "MoveCommand": {
+      "when": "Переместить слеш-команду в другую команду",
+      "not": "НЕ MoveChannel; объект — command_id"
+    },
+    "MuteHealthFinding": {
+      "when": "Замьютить health-находку по fingerprint, чтобы её не возвращали",
+      "not": ""
+    },
+    "MyIP": {
+      "when": "Узнать текущий IP-адрес, видимый воркспейсом",
+      "not": ""
+    },
+    "NotifyAdmin": {
+      "when": "Сохранить запрос notify-admin для апгрейда или триала",
+      "not": "НЕ про атрибуты; NotifyAdmin шлёт запрос админам системы"
+    },
+    "NotifyChannelAdminsOfMissingAttributeValue": {
+      "when": "Разослать админам каналов ЛС об отсутствии значения атрибута",
+      "not": "НЕ NotifyAdmin; адресаты — админы каналов, повод — атрибут"
+    },
+    "OpenInteractiveDialog": {
+      "when": "Открыть интерактивный диалог по trigger_id",
+      "not": "НЕ lookup; LookupInteractiveDialog только получает элементы"
+    },
+    "PatchBot": {
+      "when": "Частично обновить бота по bot_user_id",
+      "not": "НЕ PatchUser; меняет только поля объекта-бота"
+    },
+    "PatchCPAField": {
+      "when": "Изменить одно поле Custom Profile Attribute по field_id",
+      "not": "НЕ значения; PatchCPAValues меняет значения полей"
+    },
+    "PatchCPAValues": {
+      "when": "Обновить собственные значения Custom Profile Attributes",
+      "not": "НЕ чужой профиль; PatchCPAValuesForUser принимает user_id"
+    },
+    "PatchCPAValuesForUser": {
+      "when": "Обновить значения Custom Profile Attributes указанному пользователю",
+      "not": "НЕ свои; PatchCPAValues работает только для текущего пользователя"
+    },
+    "PatchChannel": {
+      "when": "Частично обновить канал: имя, purpose, header",
+      "not": "НЕ модерации; PatchChannelModerations меняет moderation settings"
+    },
+    "PatchChannelModerations": {
+      "when": "Обновить настройки модерации канала",
+      "not": "НЕ PatchChannel; меняет только moderation settings"
+    },
+    "PatchConfig": {
+      "when": "Частично обновить конфигурацию сервера",
+      "not": "НЕ MigrateConfig; меняет значения, а не хранилище"
+    },
+    "PatchDataRetentionPolicy": {
+      "when": "Изменить политику хранения данных по policy_id",
+      "not": ""
+    },
+    "PatchGroup": {
+      "when": "Частично обновить группу по group_id",
+      "not": "НЕ PatchGroupSyncableForTeam; меняет саму группу"
+    },
+    "PatchGroupSyncableForChannel": {
+      "when": "Изменить syncable-привязку группы к каналу",
+      "not": "НЕ команда; PatchGroupSyncableForTeam принимает team_id"
+    },
+    "PatchGroupSyncableForTeam": {
+      "when": "Изменить syncable-привязку группы к команде",
+      "not": "НЕ канал; PatchGroupSyncableForChannel принимает channel_id"
+    },
+    "PatchPost": {
+      "when": "Частично отредактировать пост по post_id",
+      "not": "НЕ KeepCFPost; PatchPost меняет содержимое поста"
+    },
+    "PatchRemoteCluster": {
+      "when": "Частично обновить удалённый кластер по remote_id",
+      "not": ""
+    },
+    "PatchRole": {
+      "when": "Частично обновить роль по role_id",
+      "not": "НЕ PatchScheme; объект — права роли"
+    },
+    "PatchScheme": {
+      "when": "Частично обновить схему по scheme_id",
+      "not": "НЕ PatchRole; объект — scheme, а не роль"
+    },
+    "PatchTeam": {
+      "when": "Частично обновить команду по team_id",
+      "not": "НЕ PatchChannel; объект — team, а не канал"
+    },
+    "PatchUser": {
+      "when": "Частично обновить пользователя по user_id",
+      "not": "НЕ PatchBot; объект — учётная запись пользователя"
+    },
+    "PauseScheduledRecap": {
+      "when": "Приостановить расписание рекапа по scheduled_recap_id",
+      "not": "НЕ MarkRecapAsRead; не отмечает рекап прочитанным"
+    },
+    "PermanentDeleteAllUsers": {
+      "when": "Безвозвратно удалить всех пользователей и их данные",
+      "not": "НЕ PatchUser; удаляет всех пользователей безвозвратно"
+    },
+    "PinPost": {
+      "when": "Закрепить пост в его канале по post_id",
+      "not": "НЕ меняет содержимое поста; только флаг закрепления"
+    },
+    "PostCFPostFlag": {
+      "when": "Пожаловаться на пост с причиной и комментарием (content flagging)",
+      "not": "НЕ удаляет пост; RemoveCFPost удаляет навсегда после ревью"
+    },
+    "PostCFPostReviewer": {
+      "when": "Назначить ревьюера контента на пожалованный пост",
+      "not": "НЕ создаёт жалобу; PostCFPostFlag помечает пост"
+    },
+    "PostEndpointForCwsWebhooks": {
+      "when": "Принять вебхук от Customer Portal (CWS), внутренний эндпоинт",
+      "not": "НЕ пользовательский вебхук; только приём событий CWS"
+    },
+    "PostLog": {
+      "when": "Добавить сообщение в лог сервера (ERROR/DEBUG)",
+      "not": "НЕ читает логи; QueryLogs ищет записи по фильтрам"
+    },
+    "PostUserRecentCustomStatusDelete": {
+      "when": "Удалить один недавний кастомный статус из истории пользователя",
+      "not": "НЕ DELETE /recent; RemoveRecentCustomStatus идёт по другому пути"
+    },
+    "PresignExport": {
+      "when": "Создать presigned URL для скачивания файла экспорта",
+      "not": "НЕ запускает экспорт; только ссылка на скачивание"
+    },
+    "PreviewLicenseFile": {
+      "when": "Проверить и разобрать файл лицензии без его применения",
+      "not": "НЕ устанавливает лицензию; только предпросмотр"
+    },
+    "PromoteGuestToUser": {
+      "when": "Превратить гостя в обычного пользователя по user_id",
+      "not": "НЕ выдаёт права админа; меняет только тип гостя"
+    },
+    "PublishUserTyping": {
+      "when": "Разослать websocket-событие «пользователь печатает» в канал",
+      "not": "НЕ отправляет сообщение; только индикатор набора"
+    },
+    "PurgeElasticsearchIndexes": {
+      "when": "Удалить все индексы Elasticsearch и их содержимое",
+      "not": "НЕ переиндексирует; нужен отдельный indexing job"
+    },
+    "QueryLogs": {
+      "when": "Найти записи серверных логов по фильтрам",
+      "not": "НЕ пишет в лог; PostLog добавляет сообщение в логи"
+    },
+    "ReattachPlugin": {
+      "when": "Переподключить сервер к уже запущенному процессу плагина",
+      "not": "НЕ запускает плагин; только reattach по локальному сокету"
+    },
+    "RegenCommandToken": {
+      "when": "Сгенерировать новый токен слэш-команды по command_id",
+      "not": "НЕ создаёт команду; только обновляет её токен"
+    },
+    "RegenOutgoingHookToken": {
+      "when": "Перегенерировать токен исходящего вебхука по hook_id",
+      "not": "НЕ для слэш-команд; RegenCommandToken — для команд"
+    },
+    "RegenerateOAuthAppSecret": {
+      "when": "Перегенерировать client secret OAuth-приложения по app_id",
+      "not": "НЕ создаёт приложение; RegisterOAuthClient регистрирует новое"
+    },
+    "RegenerateRecap": {
+      "when": "Перегенерировать AI-рекап по recap_id из свежих сообщений",
+      "not": "НЕ создаёт новый рекап; обновляет существующий"
+    },
+    "RegenerateTeamInviteId": {
+      "when": "Перегенерировать invite ID команды по team_id",
+      "not": "НЕ выдаёт приглашение; меняет только invite-ссылку"
+    },
+    "RegisterOAuthClient": {
+      "when": "Зарегистрировать OAuth-клиент через Dynamic Client Registration без админа",
+      "not": "НЕ требует авторизации; RegenerateOAuthAppSecret меняет секрет"
+    },
+    "RegisterTermsOfServiceAction": {
+      "when": "Записать принятие или отказ пользователя от кастомных условий ToS",
+      "not": "НЕ читает ToS; только фиксирует действие пользователя"
+    },
+    "ReloadConfig": {
+      "when": "Перечитать файл конфигурации сервера на лету",
+      "not": "НЕ меняет настройки; RestoreHistoricalConfig откатывает версию"
+    },
+    "RemoteClusterAcceptMessage": {
+      "when": "Принять транспортное сообщение от связанного удалённого кластера",
+      "not": "НЕ пользовательский запрос; аутентификация remote-cluster токеном"
+    },
+    "RemoteClusterConfirmInvite": {
+      "when": "Подтвердить приглашение удалённого кластера (handshake)",
+      "not": "НЕ транспорт сообщений; RemoteClusterAcceptMessage принимает их"
+    },
+    "RemoteClusterPing": {
+      "when": "Принять heartbeat ping от связанного удалённого кластера",
+      "not": "НЕ подтверждает приглашение; только проверка связи"
+    },
+    "RemoteSetProfileImage": {
+      "when": "Загрузить и установить аватар удалённого пользователя по user_id",
+      "not": "НЕ для локальных юзеров; нужен remote-cluster токен"
+    },
+    "RemoveAuditLogCertificate": {
+      "when": "Удалить текущий сертификат сервиса аудит-логов",
+      "not": "НЕ отключает аудит; только убирает сертификат"
+    },
+    "RemoveCFPost": {
+      "when": "Безвозвратно удалить пожалованный пост после ревью",
+      "not": "НЕ снимает флаг; PostCFPostFlag создаёт жалобу"
+    },
+    "RemoveChannelsFromRetentionPolicy": {
+      "when": "Исключить каналы из granular data retention политики",
+      "not": "НЕ удаляет каналы; только снимает их с политики"
+    },
+    "RemoveLicenseFile": {
+      "when": "Удалить лицензионный файл сервера, отключив enterprise-функции",
+      "not": "НЕ отменяет trial; только удаляет лицензию"
+    },
+    "RemovePlugin": {
+      "when": "Удалить плагин и его файлы по plugin_id",
+      "not": "НЕ выключает плагин; удаляет файлы с сервера"
+    },
+    "RemoveRecentCustomStatus": {
+      "when": "Удалить недавний кастомный статус пользователя через DELETE",
+      "not": "НЕ POST-вариант; PostUserRecentCustomStatusDelete — путь /recent/delete"
+    },
+    "RemoveSidebarCategoryForTeamForUser": {
+      "when": "Удалить кастомную категорию сайдбара пользователя в команде",
+      "not": "НЕ удаляет каналы; только категория сайдбара"
+    },
+    "RemoveTeamIcon": {
+      "when": "Удалить иконку команды по team_id",
+      "not": "НЕ удаляет команду; только её иконку"
+    },
+    "RemoveTeamMember": {
+      "when": "Исключить пользователя из команды по user_id",
+      "not": "НЕ удаляет из канала; RemoveUserFromChannel — для канала"
+    },
+    "RemoveTeamsFromRetentionPolicy": {
+      "when": "Исключить команды из granular data retention политики",
+      "not": "НЕ удаляет команды; RemoveChannelsFromRetentionPolicy — для каналов"
+    },
+    "RemoveUserFromChannel": {
+      "when": "Удалить пользователя из канала по channel_id и user_id",
+      "not": "НЕ удаляет из команды; RemoveTeamMember — для команды"
+    },
+    "RequestTrialLicense": {
+      "when": "Запросить и установить триальную лицензию сервера",
+      "not": "НЕ активирует купленную лицензию; только trial"
+    },
+    "ResetPassword": {
+      "when": "Сбросить пароль по одноразовому recovery-коду",
+      "not": "НЕ меняет пароль по старому; только сброс кодом"
+    },
+    "ResetSamlAuthDataToEmail": {
+      "when": "Сбросить поле AuthData SAML-пользователей на их email",
+      "not": "НЕ меняет SAML-настройки; только поле AuthData"
+    },
+    "RestoreChannel": {
+      "when": "Восстановить удалённый канал по channel_id",
+      "not": "НЕ создаёт канал; возвращает ранее удалённый"
+    },
+    "RestoreGroup": {
+      "when": "Восстановить удалённую кастомную группу по group_id",
+      "not": "НЕ для LDAP-групп; только кастомные группы"
+    },
+    "RestoreHistoricalConfig": {
+      "when": "Заменить конфиг сервера сохранённой версией из истории",
+      "not": "НЕ reload файла; ReloadConfig перечитывает файл конфигурации"
+    },
+    "RestorePostVersion": {
+      "when": "Откатить пост к прошлой версии restore_version_id",
+      "not": "НЕ удаляет пост; возвращает старую версию автором"
+    },
+    "RestoreTeam": {
+      "when": "Восстановить мягко удалённую команду по team_id",
+      "not": "НЕ создаёт команду; возвращает soft-deleted"
+    },
+    "ResumeScheduledRecap": {
+      "when": "Возобновить приостановленный scheduled recap по расписанию",
+      "not": "НЕ создаёт расписание; только снимает паузу"
+    },
+    "RevealPost": {
+      "when": "Раскрыть burn-on-read пост и показать содержимое",
+      "not": "НЕ удаляет пост; только делает контент видимым"
+    },
+    "RevokeAllSessions": {
+      "when": "Отозвать все сессии одного пользователя по user_id",
+      "not": "НЕ трогает других; RevokeSessionsFromAllUsers — все юзеры"
+    },
+    "RevokeNonCompliantUserAccessTokens": {
+      "when": "Отозвать personal access tokens, нарушившие лимит срока жизни",
+      "not": "НЕ для конкретного токена; RevokeUserAccessToken — по токену"
+    },
+    "RevokeSession": {
+      "when": "Отозвать одну сессию пользователя по session_id",
+      "not": "НЕ все сессии; RevokeAllSessions отзывает все"
+    },
+    "RevokeSessionsFromAllUsers": {
+      "when": "Отозвать сессии всех пользователей сервера, включая админов",
+      "not": "НЕ только один юзер; RevokeAllSessions — по user_id"
+    },
+    "RevokeUserAccessToken": {
+      "when": "Отозвать один personal access token и его сессии",
+      "not": "НЕ ротация; RotateUserAccessToken выдаёт новый секрет"
+    },
+    "RewriteMessage": {
+      "when": "Переписать текст сообщения через AI по заданному действию",
+      "not": "НЕ сохраняет пост; возвращает переписанный текст"
+    },
+    "RotateUserAccessToken": {
+      "when": "Выдать новый секрет существующего токена, аннулировав старый",
+      "not": "НЕ отзывает токен; RevokeUserAccessToken удаляет его"
+    },
+    "SaveAcknowledgementForPost": {
+      "when": "Подтвердить (ack) пост, запросивший подтверждения",
+      "not": "НЕ создаёт реакцию; SaveReaction ставит эмодзи"
+    },
+    "SaveReaction": {
+      "when": "Поставить реакцию-эмодзи на пост",
+      "not": "НЕ подтверждает пост; SaveAcknowledgementForPost — это ack"
+    },
+    "SearchAccessControlDecisionActions": {
+      "when": "Проверить разрешённые текущему пользователю действия над ресурсом для UI",
+      "not": "НЕ источник истины; SearchAccessControlPolicies ищет политики"
+    },
+    "SearchAccessControlPolicies": {
+      "when": "Найти политики access control по заданным критериям",
+      "not": "НЕ решения о правах; SearchAccessControlDecisionActions — решения"
+    },
+    "SearchAllChannels": {
+      "when": "Найти приватные и открытые каналы по всем командам по term",
+      "not": "НЕ в одной команде; SearchChannels ищет по team_id"
+    },
+    "SearchCFTeamReviewers": {
+      "when": "Найти content-ревьюеров команды по term",
+      "not": "НЕ назначает ревьюера; PostCFPostReviewer — назначение"
+    },
+    "SearchChannels": {
+      "when": "Найти публичные каналы одной команды по term",
+      "not": "НЕ по всем командам; SearchAllChannels — глобальный поиск"
+    },
+    "SearchChannelsForAccessControlPolicy": {
+      "when": "Найти каналы для политики контроля доступа по критериям",
+      "not": "НЕ политика хранения; SearchChannelsForRetentionPolicy ищет каналы ретенции"
+    },
+    "SearchChannelsForRetentionPolicy": {
+      "when": "Найти каналы, к которым применена политика хранения данных",
+      "not": "НЕ контроль доступа; SearchChannelsForAccessControlPolicy ищет каналы ACP"
+    },
+    "SearchEmoji": {
+      "when": "Найти кастомные эмодзи по имени через тело запроса",
+      "not": ""
+    },
+    "SearchFiles": {
+      "when": "Найти файлы во всех командах текущего пользователя по имени или содержимому",
+      "not": "НЕ одна команда; SearchFiles_POST ограничен team_id"
+    },
+    "SearchFiles_POST": {
+      "when": "Найти файлы в конкретной команде по имени, расширению или содержимому",
+      "not": "НЕ все команды; SearchFiles ищет во всех командах пользователя"
+    },
+    "SearchGlobalAttributes": {
+      "when": "Найти глобальные атрибуты по термину, источнику и типу ресурса",
+      "not": "НЕ поля группы; SearchPropertyFields ищет поля по group_name"
+    },
+    "SearchGroupChannels": {
+      "when": "Найти групповые каналы пользователя по именам участников",
+      "not": "НЕ политика; SearchChannelsForAccessControlPolicy ищет каналы политики"
+    },
+    "SearchPosts": {
+      "when": "Найти посты в команде по поисковому запросу",
+      "not": "НЕ все команды; SearchPostsInAllTeams ищет по всем командам"
+    },
+    "SearchPostsInAllTeams": {
+      "when": "Найти посты по всем командам, видимым текущему пользователю",
+      "not": "НЕ одна команда; SearchPosts требует team_id"
+    },
+    "SearchPropertyFields": {
+      "when": "Найти поля свойств группы по нескольким типам объектов",
+      "not": "НЕ глобальные атрибуты; SearchGlobalAttributes ищет без group_name"
+    },
+    "SearchTeams": {
+      "when": "Найти команды по поисковому запросу и параметрам",
+      "not": "НЕ проверка; TeamExists проверяет существование команды"
+    },
+    "SearchTeamsForRetentionPolicy": {
+      "when": "Найти команды, к которым применена политика хранения данных",
+      "not": "НЕ каналы; SearchChannelsForRetentionPolicy ищет каналы политики хранения"
+    },
+    "SearchUserAccessTokens": {
+      "when": "Найти токены доступа пользователей по id, user_id или username",
+      "not": "НЕ пользователи; SearchUsers ищет пользователей, а не токены"
+    },
+    "SearchUsers": {
+      "when": "Найти пользователей по username, имени, нику или email",
+      "not": "НЕ токены; SearchUserAccessTokens ищет токены доступа"
+    },
+    "SendPasswordResetEmail": {
+      "when": "Отправить письмо со ссылкой для сброса пароля пользователя",
+      "not": "НЕ подтверждение email; SendVerificationEmail отправляет верификацию"
+    },
+    "SendVerificationEmail": {
+      "when": "Отправить письмо со ссылкой подтверждения email пользователя",
+      "not": "НЕ сброс пароля; SendPasswordResetEmail отправляет ссылку сброса"
+    },
+    "SetAIBridgeTestHelper": {
+      "when": "Настроить тестовый AI-мостик для E2E-тестов",
+      "not": ""
+    },
+    "SetChannelMembers": {
+      "when": "Заменить полный список участников канала и назначить админов",
+      "not": ""
+    },
+    "SetDefaultProfileImage": {
+      "when": "Удалить аватар пользователя и вернуть изображение по умолчанию",
+      "not": "НЕ установка; SetProfileImage загружает новый аватар"
+    },
+    "SetPostReminder": {
+      "when": "Создать напоминание пользователю о посте",
+      "not": "НЕ прочтение; SetPostUnread помечает канал непрочитанным"
+    },
+    "SetPostUnread": {
+      "when": "Пометить канал непрочитанным начиная с указанного поста",
+      "not": "НЕ ветка; SetThreadUnreadByPostId помечает тред, а не канал"
+    },
+    "SetProfileImage": {
+      "when": "Загрузить новый аватар пользователя",
+      "not": "НЕ удаление; SetDefaultProfileImage сбрасывает аватар"
+    },
+    "SetServerBusy": {
+      "when": "Включить или выключить флаг высокой нагрузки сервера",
+      "not": ""
+    },
+    "SetTeamIcon": {
+      "when": "Загрузить или заменить иконку команды",
+      "not": "НЕ аватар пользователя; SetProfileImage меняет фото пользователя"
+    },
+    "SetThreadUnreadByPostId": {
+      "when": "Пометить отслеживаемый тред непрочитанным с указанного поста",
+      "not": "НЕ канал; SetPostUnread помечает канал, а не тред"
+    },
+    "SimulateAccessControlPolicyForUsers": {
+      "when": "Симулировать черновую политику доступа для списка пользователей",
+      "not": "НЕ тест выражения; TestAccessControlPolicyExpression проверяет CEL"
+    },
+    "SoftDeleteTeam": {
+      "when": "Мягко удалить команду с возможностью жёсткого удаления",
+      "not": "НЕ проверка; TeamExists проверяет существование команды"
+    },
+    "StartBatchUsersExport": {
+      "when": "Запустить задачу экспорта пользователей в файл отчёта",
+      "not": ""
+    },
+    "StartFollowingThread": {
+      "when": "Начать отслеживать тред пользователя",
+      "not": "НЕ прекращение; StopFollowingThread отменяет подписку на тред"
+    },
+    "StopFollowingThread": {
+      "when": "Прекратить отслеживание треда пользователя",
+      "not": "НЕ подписка; StartFollowingThread начинает отслеживание треда"
+    },
+    "SubmitInteractiveDialog": {
+      "when": "Отправить ответ пользователя на интерактивный диалог",
+      "not": ""
+    },
+    "SubmitPerformanceReport": {
+      "when": "Отправить клиентские метрики производительности на сервер",
+      "not": "НЕ диалог; SubmitInteractiveDialog отправляет ответ диалога"
+    },
+    "SwitchAccountType": {
+      "when": "Переключить способ входа пользователя между email и SSO",
+      "not": ""
+    },
+    "SyncLdap": {
+      "when": "Синхронизировать изменения пользователей из AD/LDAP",
+      "not": "НЕ тест; TestLdap только проверяет подключение"
+    },
+    "TeamExists": {
+      "when": "Проверить существование команды по её имени",
+      "not": "НЕ поиск; SearchTeams ищет команды по запросу"
+    },
+    "TeamMembersMinusGroupMembers": {
+      "when": "Получить участников команды за вычетом участников заданных групп",
+      "not": ""
+    },
+    "TestAccessControlPolicyExpression": {
+      "when": "Проверить CEL-выражение политики доступа на пользователях",
+      "not": "НЕ симуляция; SimulateAccessControlPolicyForUsers симулирует политику"
+    },
+    "TestElasticsearch": {
+      "when": "Проверить подключение к Elasticsearch с текущей или заданной конфигурацией",
+      "not": "НЕ файлы; TestFileStoreConnection проверяет файловое хранилище"
+    },
+    "TestEmail": {
+      "when": "Отправить тестовое письмо для проверки настроек почты",
+      "not": "НЕ уведомление; TestNotification отправляет тестовое уведомление"
+    },
+    "TestFileStoreConnection": {
+      "when": "Проверить подключение к настроенному файловому хранилищу",
+      "not": "НЕ S3-алиас; TestS3Connection проверяет только AWS S3"
+    },
+    "TestLdap": {
+      "when": "Проверить текущую конфигурацию AD/LDAP",
+      "not": "НЕ переданные настройки; TestLdapConnection тестирует свои параметры"
+    },
+    "TestLdapConnection": {
+      "when": "Проверить LDAP-подключение с переданными настройками без сохранения",
+      "not": "НЕ текущая конфигурация; TestLdap проверяет сохранённый LDAP"
+    },
+    "TestLdapDiagnostics": {
+      "when": "Запустить LDAP-диагностику с переданными настройками и параметром test",
+      "not": "НЕ подключение; TestLdapConnection проверяет только соединение"
+    },
+    "TestNotification": {
+      "when": "Отправить тестовое уведомление для проверки настроек уведомлений",
+      "not": "НЕ письмо; TestEmail отправляет тестовое письмо"
+    },
+    "TestS3Connection": {
+      "when": "Проверить устаревший алиас теста подключения AWS S3",
+      "not": "НЕ новый тест; TestFileStoreConnection проверяет любой backend"
+    },
+    "TestSiteURL": {
+      "when": "Проверить доступность Mattermost по указанному Site URL",
+      "not": "НЕ Elasticsearch; TestElasticsearch проверяет подключение"
+    },
+    "TriggerNotifyAdminPosts": {
+      "when": "Вручную запустить административные уведомления, если включено конфигурацией",
+      "not": "НЕ тест; TestNotification отправляет тестовое уведомление"
+    },
+    "UnassignAccessControlPolicyFromChannels": {
+      "when": "Отвязать политику контроля доступа от каналов и команд",
+      "not": "НЕ поиск; SearchChannelsForAccessControlPolicy ищет каналы политики"
+    },
+    "UninviteRemoteClusterToChannel": {
+      "when": "Отменить приглашение удалённого кластера в канал",
+      "not": ""
+    },
+    "UnlinkGroupSyncableForChannel": {
+      "when": "Удалить связь группы с каналом",
+      "not": "НЕ команда; UnlinkGroupSyncableForTeam удаляет связь с командой"
+    },
+    "UnlinkGroupSyncableForTeam": {
+      "when": "Удалить связь группы с командой",
+      "not": "НЕ канал; UnlinkGroupSyncableForChannel удаляет связь с каналом"
+    },
+    "UnlinkLdapGroup": {
+      "when": "Удалить связь LDAP-группы с группой Mattermost",
+      "not": "НЕ команда; UnlinkGroupSyncableForTeam удаляет связь группы с командой"
+    },
+    "UnmuteHealthFinding": {
+      "when": "Снять мьют с находки мониторинга здоровья",
+      "not": ""
+    },
+    "UnpinPost": {
+      "when": "Открепить пост от канала",
+      "not": "НЕ прочтение; SetPostUnread помечает канал непрочитанным"
+    },
+    "UnsetUserCustomStatus": {
+      "when": "Удалить кастомный статус пользователя",
+      "not": ""
+    },
+    "UpdateAccessControlPoliciesActive": {
+      "when": "Включить или выключить auto-add для пакета политик доступа",
+      "not": "НЕ одна политика; UpdateAccessControlPolicyActiveStatus меняет одну policy_id"
+    },
+    "UpdateAccessControlPolicyActiveStatus": {
+      "when": "Включить или выключить auto-add для одной политики доступа",
+      "not": "НЕ одна; UpdateAccessControlPoliciesActive меняет пакет"
+    },
+    "UpdateCFConfig": {
+      "when": "Обновить системную конфигурацию флагинга контента",
+      "not": ""
+    },
+    "UpdateChannel": {
+      "when": "Обновить свойства канала",
+      "not": "НЕ закладка; UpdateChannelBookmark меняет одну закладку"
+    },
+    "UpdateChannelBookmark": {
+      "when": "Частично обновить закладку канала",
+      "not": "НЕ канал; UpdateChannel обновляет свойства всего канала"
+    },
+    "UpdateChannelBookmarkSortOrder": {
+      "when": "Изменить порядок закладки канала по bookmark_id",
+      "not": "НЕ переименовывает закладку; меняет только порядок"
+    },
+    "UpdateChannelMemberAutotranslation": {
+      "when": "Включить или отключить автоперевод для участника канала",
+      "not": "НЕ уведомления; UpdateChannelNotifyProps меняет notify_props"
+    },
+    "UpdateChannelMemberSchemeRoles": {
+      "when": "Задать scheme_admin/scheme_user участника канала",
+      "not": "НЕ явные роли; UpdateChannelRoles меняет roles"
+    },
+    "UpdateChannelNotifyProps": {
+      "when": "Настроить параметры уведомлений участника в канале",
+      "not": "НЕ автоперевод; UpdateChannelMemberAutotranslation меняет перевод"
+    },
+    "UpdateChannelPrivacy": {
+      "when": "Переключить канал между публичным и приватным",
+      "not": "НЕ схема прав; UpdateChannelScheme меняет scheme_id"
+    },
+    "UpdateChannelRoles": {
+      "when": "Переопределить роли участника в канале",
+      "not": "НЕ scheme_admin; UpdateChannelMemberSchemeRoles меняет schemeRoles"
+    },
+    "UpdateChannelScheme": {
+      "when": "Назначить каналу схему прав по scheme_id",
+      "not": "НЕ роли участника; UpdateChannelRoles меняет roles"
+    },
+    "UpdateCommand": {
+      "when": "Изменить слэш-команду по command_id",
+      "not": "НЕ вебхук; UpdateIncomingWebhook правит hook_id"
+    },
+    "UpdateConfig": {
+      "when": "Заменить конфигурацию сервера целиком",
+      "not": "НЕ один раздел; UpdateDeliveryTrackingConfig правит только аудит доставки"
+    },
+    "UpdateDeliveryTrackingConfig": {
+      "when": "Настроить аудит доставки постов и список каналов",
+      "not": "НЕ весь конфиг; UpdateConfig перезаписывает конфигурацию целиком"
+    },
+    "UpdateIncomingWebhook": {
+      "when": "Изменить входящий вебхук по hook_id",
+      "not": "НЕ исходящий; UpdateOutgoingWebhook правит /hooks/outgoing"
+    },
+    "UpdateJobStatus": {
+      "when": "Запросить отмену или смену статуса фоновой задачи",
+      "not": "НЕ перезапуск; меняет только status по правилам переходов"
+    },
+    "UpdateMarketplaceVisitedByAdmin": {
+      "when": "Отметить, что админ открыл маркетплейс плагинов",
+      "not": "НЕ установка плагина; UploadPlugin загружает .tar.gz"
+    },
+    "UpdateOAuthApp": {
+      "when": "Изменить OAuth-приложение по app_id",
+      "not": "НЕ исходящее подключение; UpdateOutgoingOAuthConnection про connection"
+    },
+    "UpdateOutgoingOAuthConnection": {
+      "when": "Изменить исходящее OAuth-подключение по его id",
+      "not": "НЕ проверка; ValidateOutgoingOAuthConnection только валидирует"
+    },
+    "UpdateOutgoingWebhook": {
+      "when": "Изменить исходящий вебхук по hook_id",
+      "not": "НЕ входящий; UpdateIncomingWebhook правит /hooks/incoming"
+    },
+    "UpdatePost": {
+      "when": "Отредактировать опубликованный пост по post_id",
+      "not": "НЕ черновик; UpsertDraft сохраняет synced draft"
+    },
+    "UpdatePreferences": {
+      "when": "Сохранить список предпочтений пользователя",
+      "not": "НЕ статус; UpdateUserCustomStatus меняет custom status"
+    },
+    "UpdatePropertyField": {
+      "when": "Частично обновить поле свойства по field_id",
+      "not": "НЕ опции; UpdatePropertyFieldOptions меняет options поля"
+    },
+    "UpdatePropertyFieldOptions": {
+      "when": "Обновить опции поля свойства по их id",
+      "not": "НЕ само поле; UpdatePropertyField меняет name и attrs"
+    },
+    "UpdatePropertyValues": {
+      "when": "Записать значения свойств для цели target_id",
+      "not": "НЕ системные значения; UpdateSystemPropertyValues без target_id"
+    },
+    "UpdateScheduledPost": {
+      "when": "Изменить отложенный пост по scheduled_post_id",
+      "not": "НЕ опубликованный пост; UpdatePost правит /posts/{post_id}"
+    },
+    "UpdateScheduledRecap": {
+      "when": "Изменить настройки запланированного дайджеста",
+      "not": "НЕ отложенный пост; UpdateScheduledPost правит post с датой отправки"
+    },
+    "UpdateSidebarCategoriesForTeamForUser": {
+      "when": "Обновить несколько категорий сайдбара пользователя в команде",
+      "not": "НЕ одна категория; UpdateSidebarCategoryForTeamForUser берёт category_id"
+    },
+    "UpdateSidebarCategoryForTeamForUser": {
+      "when": "Обновить одну категорию сайдбара по category_id",
+      "not": "НЕ порядок; UpdateSidebarCategoryOrderForTeamForUser меняет порядок"
+    },
+    "UpdateSidebarCategoryOrderForTeamForUser": {
+      "when": "Задать порядок категорий сайдбара в команде",
+      "not": "НЕ содержимое категории; UpdateSidebarCategoryForTeamForUser по id"
+    },
+    "UpdateSystemPropertyValues": {
+      "when": "Записать значения свойств самой инстанции системы",
+      "not": "НЕ значения цели; UpdatePropertyValues требует target_id"
+    },
+    "UpdateTeam": {
+      "when": "Изменить команду по team_id",
+      "not": "НЕ приватность; UpdateTeamPrivacy меняет только public/private"
+    },
+    "UpdateTeamMemberRoles": {
+      "when": "Переопределить роли участника команды",
+      "not": "НЕ schemeRoles; UpdateTeamMemberSchemeRoles меняет scheme_admin"
+    },
+    "UpdateTeamMemberSchemeRoles": {
+      "when": "Задать scheme_admin/scheme_user участника команды",
+      "not": "НЕ явные роли; UpdateTeamMemberRoles меняет team_admin"
+    },
+    "UpdateTeamPrivacy": {
+      "when": "Переключить команду между публичной и приватной",
+      "not": "НЕ схема прав; UpdateTeamScheme меняет scheme_id"
+    },
+    "UpdateTeamScheme": {
+      "when": "Назначить команде схему прав по scheme_id",
+      "not": "НЕ приватность; UpdateTeamPrivacy меняет public/private"
+    },
+    "UpdateThreadReadForUser": {
+      "when": "Отметить прочитанной одну ветку до timestamp",
+      "not": "НЕ все ветки; UpdateThreadsReadForUser помечает все сразу"
+    },
+    "UpdateThreadsReadForUser": {
+      "when": "Отметить все отслеживаемые ветки пользователя прочитанными",
+      "not": "НЕ одна ветка; UpdateThreadReadForUser требует thread_id и timestamp"
+    },
+    "UpdateUser": {
+      "when": "Изменить профиль пользователя по user_id",
+      "not": "НЕ роли; UpdateUserRoles меняет только системные роли"
+    },
+    "UpdateUserActive": {
+      "when": "Активировать или деактивировать аккаунт пользователя",
+      "not": "НЕ удаление; меняет только флаг активен/неактивен"
+    },
+    "UpdateUserAuth": {
+      "when": "Сменить способ аутентификации пользователя",
+      "not": "НЕ пароль; UpdateUserPassword меняет password"
+    },
+    "UpdateUserCustomStatus": {
+      "when": "Задать пользователю кастомный статус",
+      "not": "НЕ присутствие; UpdateUserStatus меняет online/away/dnd"
+    },
+    "UpdateUserMfa": {
+      "when": "Включить или отключить MFA у пользователя",
+      "not": "НЕ пароль; UpdateUserPassword меняет password"
+    },
+    "UpdateUserPassword": {
+      "when": "Сменить пароль пользователя",
+      "not": "НЕ MFA; UpdateUserMfa меняет многофакторную аутентификацию"
+    },
+    "UpdateUserRoles": {
+      "when": "Переопределить системные роли пользователя",
+      "not": "НЕ роли команды; UpdateTeamMemberRoles меняет team roles"
+    },
+    "UpdateUserStatus": {
+      "when": "Вручную выставить статус присутствия пользователя",
+      "not": "НЕ кастомный статус; UpdateUserCustomStatus задаёт текст и эмодзи"
+    },
+    "UploadBrandImage": {
+      "when": "Загрузить бренд-изображение сервера",
+      "not": "НЕ файл в пост; UploadFile требует channel_id"
+    },
+    "UploadData": {
+      "when": "Передать данные файла в сессию upload_id",
+      "not": "НЕ создание файла; UploadFile создаёт файл с channel_id"
+    },
+    "UploadFile": {
+      "when": "Загрузить файл для последующей привязки к посту",
+      "not": "НЕ дозагрузка; UploadData шлёт данные по upload_id"
+    },
+    "UploadLdapPrivateCertificate": {
+      "when": "Загрузить приватный ключ LDAP для TLS",
+      "not": "НЕ публичный; UploadLdapPublicCertificate грузит сертификат"
+    },
+    "UploadLdapPublicCertificate": {
+      "when": "Загрузить публичный сертификат LDAP для TLS",
+      "not": "НЕ приватный ключ; UploadLdapPrivateCertificate грузит ключ"
+    },
+    "UploadLicenseFile": {
+      "when": "Загрузить лицензию для enterprise-функций",
+      "not": "НЕ плагин; UploadPlugin грузит .tar.gz плагина"
+    },
+    "UploadPlugin": {
+      "when": "Загрузить плагин из архива .tar.gz",
+      "not": "НЕ лицензия; UploadLicenseFile грузит лицензионный файл"
+    },
+    "UploadRemoteClusterData": {
+      "when": "Передать данные в remote-сессию upload_id по токену кластера",
+      "not": "НЕ UploadData; токен remote-кластера, без сессии пользователя"
+    },
+    "UploadSamlIdpCertificate": {
+      "when": "Загрузить IdP-сертификат для SAML",
+      "not": "НЕ SAML public; UploadSamlPublicCertificate — сертификат шифрования"
+    },
+    "UploadSamlPrivateCertificate": {
+      "when": "Загрузить приватный ключ SAML для шифрования",
+      "not": "НЕ публичный; UploadSamlPublicCertificate грузит X.509 сертификат"
+    },
+    "UploadSamlPublicCertificate": {
+      "when": "Загрузить публичный сертификат SAML для шифрования",
+      "not": "НЕ приватный ключ; UploadSamlPrivateCertificate грузит ключ"
+    },
+    "UpsertDraft": {
+      "when": "Создать или обновить synced-черновик пользователя",
+      "not": "НЕ пост; UpdatePost меняет уже опубликованный пост"
+    },
+    "ValidateBusinessEmail": {
+      "when": "Проверить, является ли email бизнес-адресом",
+      "not": "НЕ email воркспейса; ValidateWorkspaceBusinessEmail проверяет свой"
+    },
+    "ValidateExpressionAgainstRequester": {
+      "when": "Проверить, подходит ли текущий пользователь под CEL-выражение",
+      "not": "НЕ изменение правил; только проверка, ничего не сохраняет"
+    },
+    "ValidateOutgoingOAuthConnection": {
+      "when": "Проверить конфигурацию исходящего OAuth-подключения",
+      "not": "НЕ сохранение; UpdateOutgoingOAuthConnection сохраняет подключение"
+    },
+    "ValidateWorkspaceBusinessEmail": {
+      "when": "Проверить бизнес-email текущего воркспейса",
+      "not": "НЕ произвольный email; ValidateBusinessEmail берёт email из тела"
+    },
+    "VerifyUserEmail": {
+      "when": "Подтвердить email пользователя по токену",
+      "not": "НЕ по id; VerifyUserEmailWithoutToken требует user_id"
+    },
+    "VerifyUserEmailWithoutToken": {
+      "when": "Подтвердить email пользователя по user_id без токена",
+      "not": "НЕ по токену; VerifyUserEmail подтверждает по токену"
+    },
+    "ViewChannel": {
+      "when": "Отметить канал прочитанным и обновить активный канал для пользователя",
+      "not": ""
+    },
+    "getPostsByIds": {
+      "when": "Получить список постов по переданному набору id",
+      "not": ""
+    },
+    "resetPasswordFailedAttempts": {
+      "when": "Сбросить счётчик неудачных попыток входа пользователя до нуля",
+      "not": ""
+    }
+  }
+}
