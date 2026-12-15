@@ -4,6 +4,11 @@ import type { HttpEnv, TargetBundle } from "./context";
 import { jsonError, openTurn } from "./context";
 import { capabilitiesOf } from "../agui/capabilities";
 import { aguiMessagesToTurn, parseAguiAction, parseRunAgentInput } from "../agui/input";
+import { runtimeConsole } from "../runtime";
+import { actionToTurn } from "./action";
+import { executeProposal } from "../write/execute";
+import type { ExecuteResult } from "../write/execute";
+import { markProgress } from "../process/progress";
 
 async function readJson(c: Context): Promise<{ ok: true; value: unknown } | { ok: false }> {
   try {
@@ -11,6 +16,17 @@ async function readJson(c: Context): Promise<{ ok: true; value: unknown } | { ok
   } catch {
     return { ok: false };
   }
+}
+
+function executionText(result: ExecuteResult): string {
+  if (result.ok) {
+    return `The write executed successfully. Result: ${JSON.stringify(result.result)}`;
+  }
+  if (result.kind === "validation" && result.fieldErrors !== undefined && result.fieldErrors.length > 0) {
+    const fields = result.fieldErrors.map((entry) => `${entry.field}: ${entry.message}`).join("; ");
+    return `The target rejected the write. fieldErrors: ${fields}`;
+  }
+  return `The write failed (${result.kind}): ${result.message}`;
 }
 
 function aguiHandler(env: HttpEnv) {
@@ -34,7 +50,55 @@ function aguiHandler(env: HttpEnv) {
     }
     const session = existing ?? env.sessions.getOrCreate(input.threadId, bundle.config.id);
     const surfaces = capabilitiesOf(input.forwardedProps).surfaces;
-    const turnMessages = aguiMessagesToTurn(input.messages);
+    let turnMessages = aguiMessagesToTurn(input.messages);
+    if (actionParsed.action !== undefined) {
+      const action = actionParsed.action;
+      if (actionParsed.legacy === true) {
+        runtimeConsole.error("a2uiAction flat form is deprecated; send a2uiAction.userAction");
+      }
+      const turn = actionToTurn(action);
+      if (turn.selectedRef !== null) session.screenContext.selectedRef = turn.selectedRef;
+      if (action.name === "select_goal") {
+        const goalId = action.context["goalId"];
+        const known = bundle.processes.some((process) => process.id === goalId);
+        if (typeof goalId !== "string" || !known) {
+          return jsonError(c, 400, `unknown goal "${String(goalId)}" for target "${session.targetId}"`);
+        }
+        session.activeGoal = goalId;
+      }
+      let text = turn.text;
+      const proposalId = action.context["proposalId"];
+      if (typeof proposalId === "string" && proposalId.length > 0) {
+        const proposal = session.proposals.get(proposalId);
+        const values: Record<string, unknown> = {};
+        if (proposal !== undefined) {
+          for (const name of proposal.userFields) {
+            if (Object.hasOwn(action.context, name)) values[name] = action.context[name];
+          }
+        }
+        const result = await executeProposal({
+          session,
+          proposalId,
+          values,
+          cfg: bundle.config,
+          operations: bundle.operations,
+          fetchImpl: env.fetchImpl,
+          now: env.now,
+          signalFactory: env.signal,
+        });
+        if (result.ok && proposal !== undefined) {
+          for (const process of bundle.processes) {
+            const previous = session.processProgress[process.id] ?? [];
+            session.processProgress[process.id] = markProgress(process, previous, {
+              operationId: proposal.operationId,
+              result: result.result,
+            });
+          }
+        }
+        text = `${text}\n${executionText(result)}`;
+      }
+      turnMessages = [...turnMessages, { role: "user", text }];
+    }
 
     const threadId = input.threadId;
     const runId = input.runId;

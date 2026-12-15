@@ -105,6 +105,25 @@ const PROFILE: ApiProfile = {
 
 const BUNDLE: TargetBundle = { config: CONFIG, operations: [GET_PETS], profile: PROFILE, processes: [] };
 
+const CREATE_REFUND: OperationDescriptor = {
+  id: "CreateRefund",
+  method: "POST",
+  path: "/refunds",
+  effect: "create",
+  bodySchema: {
+    required: ["orderId", "amount"],
+    properties: { orderId: { type: "string" }, amount: { type: "number" }, reason: { type: "string" } },
+  },
+  summary: "",
+  description: "",
+  parameters: [],
+  adminOnly: false,
+  requires: [],
+  descriptionForLlm: "Create refund",
+};
+
+const BUNDLE_WITH_WRITE: TargetBundle = { ...BUNDLE, operations: [GET_PETS, CREATE_REFUND] };
+
 function deps(llm: LlmStream, overrides: Partial<ServerDeps> = {}): ServerDeps {
   return {
     target: () => BUNDLE,
@@ -323,5 +342,126 @@ describe("POST /awp AG-UI transport", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe(
       "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
     );
+  });
+
+  test("accepts canonical a2uiAction.userAction and answers with a run", async () => {
+    const script = scriptedLlm([[{ type: "text", text: "Order accepted." }, { type: "finish", usage: USAGE }]]);
+    const app = createServer(deps(script.llm));
+    const res = await app.request("/awp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(
+        runInput({
+          messages: [],
+          forwardedProps: {
+            a2uiRendererCapabilities: { "1.0": { supportedCatalogIds: [CATALOG_ID] } },
+            a2uiAction: {
+              userAction: {
+                name: "order_submit",
+                surfaceId: "main",
+                sourceComponentId: "submit",
+                context: { client: "Romashka" },
+              },
+            },
+          },
+        }),
+      ),
+    });
+    expect(res.status).toBe(200);
+    const events = await sseEvents(res);
+    expect(events[0]?.type).toBe("RUN_STARTED");
+    expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+    expect(events.some((event) => event.type === "RUN_ERROR")).toBe(false);
+    const userTexts = script.requests[0]?.messages.filter((message) => message.role === "user") ?? [];
+    expect(userTexts.some((message) => message.content.includes("order_submit"))).toBe(true);
+  });
+
+  test("accepts the legacy flat a2uiAction form", async () => {
+    const script = scriptedLlm([[{ type: "text", text: "Order accepted." }, { type: "finish", usage: USAGE }]]);
+    const app = createServer(deps(script.llm));
+    const res = await app.request("/awp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(
+        runInput({
+          messages: [],
+          forwardedProps: {
+            a2uiRendererCapabilities: { "1.0": { supportedCatalogIds: [CATALOG_ID] } },
+            a2uiAction: { name: "order_submit", surfaceId: "main", context: { client: "Romashka" } },
+          },
+        }),
+      ),
+    });
+    expect(res.status).toBe(200);
+    const events = await sseEvents(res);
+    expect(events.some((event) => event.type === "RUN_ERROR")).toBe(false);
+  });
+
+  test("a malformed a2uiAction is 400 before the stream opens", async () => {
+    const script = scriptedLlm(readThenRender());
+    const app = createServer(deps(script.llm));
+    const res = await app.request("/awp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(
+        runInput({
+          forwardedProps: { a2uiRendererCapabilities: { "1.0": { supportedCatalogIds: [CATALOG_ID] } }, a2uiAction: {} },
+        }),
+      ),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("a2uiAction");
+  });
+
+  test("an action with proposalId executes the stored proposal and includes the result in the turn", async () => {
+    const scripted = scriptedLlm([
+      [
+        { type: "tool-call", id: "c1", name: "CreateRefund", args: { overrides: { orderId: "o-42", amount: 5 }, userFields: ["reason"] } },
+        { type: "finish", usage: USAGE },
+      ],
+      [{ type: "text", text: "Proposal created." }, { type: "finish", usage: USAGE }],
+      [{ type: "text", text: "Refund executed." }, { type: "finish", usage: USAGE }],
+    ]);
+    let proposalId = "";
+    const app = createServer(deps(scripted.llm, {
+      target: () => BUNDLE_WITH_WRITE,
+      fetchImpl: async (url: string) => {
+        if (url.includes("/refunds")) {
+          return { status: 201, headers: { forEach: () => {} }, text: async () => JSON.stringify({ id: "r-9", status: "succeeded" }) };
+        }
+        return { status: 200, headers: { forEach: () => {} }, text: async () => "{}" };
+      },
+    }));
+    // First run composes a proposal (no target HTTP); the tool result in the second LLM request carries it.
+    await (await app.request("/awp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(runInput()),
+    })).text();
+    const toolMessage = scripted.requests[1]?.messages.find((message) => message.role === "tool");
+    const match = /proposal (p-CreateRefund-[a-z0-9-]+)/.exec(toolMessage?.role === "tool" ? toolMessage.content : "");
+    proposalId = match?.[1] ?? "";
+    expect(proposalId.length).toBeGreaterThan(0);
+    const res = await app.request("/awp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(
+        runInput({
+          runId: "r2",
+          messages: [],
+          forwardedProps: {
+            a2uiRendererCapabilities: { "1.0": { supportedCatalogIds: [CATALOG_ID] } },
+            a2uiAction: {
+              userAction: { name: "confirm", surfaceId: "main", context: { proposalId, reason: "damaged" } },
+            },
+          },
+        }),
+      ),
+    });
+    expect(res.status).toBe(200);
+    const events = await sseEvents(res);
+    expect(events.some((event) => event.type === "RUN_ERROR")).toBe(false);
+    const lastUser = scripted.requests[2]?.messages.filter((message) => message.role === "user").at(-1);
+    expect(lastUser?.role === "user" ? lastUser.content : "").toContain("executed successfully");
   });
 });

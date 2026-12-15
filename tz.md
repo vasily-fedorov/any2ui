@@ -85,3 +85,13 @@
 1. **Этап 1 (Монорепозиторий и контракты):** Создай структуру `packages/shared-protocol`, `packages/a2ui-server` и `packages/web-client`. Опиши общие Zod-схемы всех виджетов в `shared-protocol/widget-schemas.ts`.
 2. **Этап 2 (Универсальный A2UI-сервер):** Реализуй `session-config.ts`, `openapi-adapter.ts` (на базе `openapi-zod-client` + мок Swagger с ручками `/orders`, `/refunds` и `/health`), `process-loader.ts` и `orchestrator.ts` на Vercel AI SDK с поддержкой `MOCK_LLM=true` и реального OpenAI-совместимого API.
 3. **Этап 3 (Веб-клиент на `assistant-ui`):** Собери интерфейс на Next.js + `assistant-ui` + `shadcn/ui` + `TanStack Table` + `Recharts`, подключи его к серверу и проверь оба сценария: холодный старт через `SetupWorkspaceWidget` (с запуском демо-режима) и полный цикл работы с таблицей, формой возврата, ошибками `422` и проверкой `/health`.
+
+---
+
+## Статус реализации (2026-12-14)
+
+Транспорт и каталог приведены к стандарту A2UI v1.0 / AG-UI: серверный эндпоинт `POST /awp` (алиас
+`/ag-ui`), официальный basic catalog v1.0, `ACTIVITY_SNAPSHOT` с `a2ui_operations`, действия в
+`a2uiAction.userAction`. Веб-клиент удалён — проект содержит только сервер `packages/a2ui-server`.
+Пункты выше про `SetupWorkspaceWidget`, `/api/stream`, `/api/proactive` и `shared-protocol/widget-schemas.ts`
+не реализованы; актуальное описание — в `README.md`.
