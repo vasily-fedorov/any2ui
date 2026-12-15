@@ -1,14 +1,14 @@
 {
   "name": "a2ui-platform",
   "private": true,
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "bun test",
     "check:guards": "bun run scripts/check-src-guards.ts",
     "typecheck": "bun run check:guards && tsc --noEmit -p scripts/tsconfig.json && bun run --filter '*' typecheck",
-    "build": "bun run --filter '*' build",
     "dev:server": "bun run --cwd packages/a2ui-server dev",
-    "dev:client": "bun run --cwd packages/web-client dev",
     "dev:orders": "bun run --cwd packages/mock-orders dev",
     "processes:compile": "bun run --cwd packages/a2ui-server src/process/cli.ts compile"
   },
