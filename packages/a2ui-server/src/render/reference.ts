@@ -15,8 +15,8 @@ import type { JsonSchema } from "./catalog";
  * `Name(requiredProps): props`. A property whose schema is a `$ref` to
  * `common_types.json` is reported as its `Dynamic*` shape (`DynamicString` ->
  * `text-or-@path`), which is what the model needs to know, and one level of
- * nested object/array item properties is flattened with dots so `columns.key`
- * and `rows.@path` are visible.
+ * nested object/array item properties is flattened with dots so real leaf keys
+ * are visible.
  */
 export const MAX_REFERENCE_LINE = 400;
 
@@ -53,6 +53,7 @@ function refShape(ref: unknown): string | null {
   if (name === "DynamicString") return "string-or-@path";
   if (name === "DynamicBoolean") return "boolean-or-@path";
   if (name === "DynamicNumber") return "number-or-@path";
+  if (name === "DynamicStringList") return "string-list-or-@path";
   if (name === "ChildList") return "id-list-or-{componentId,path}";
   if (name === "Child") return "component-id";
   return null;
@@ -103,7 +104,7 @@ function nestedHint(name: string, schema: unknown): string | null {
 }
 
 /**
- * One line per component: `DataTable(id,component,columns,rows): columns:{key!,label,type}, rows:{@path}`.
+ * One line per component: `Column(id,component,children): children: id-list-or-{componentId,path}`.
  *
  * Sorted by component name and stable across runs, so the tool schema — and
  * therefore the cached prompt prefix — does not change between turns.

@@ -42,7 +42,7 @@ const process: ProcessSpec = {
 };
 
 const baseInput = {
-  catalogSummary: "Components: Column, Text, DataTable.",
+  catalogSummary: "Components: Column, Text, List.",
   tools: [toolA],
   groupMap: "- Pets: findPetsByStatus, getPetById",
   processes: [process],
@@ -240,10 +240,10 @@ describe("buildPrompt cache stability", () => {
   test("a render-tool description change moves prefixHash and leaves system identical", () => {
     const renderTool = {
       name: "render_layout",
-      description: "Component reference:\nDataTable(id,component,columns,rows)",
+      description: "Component reference:\nColumn(id,component,children)",
       parametersJsonSchema: { type: "object", properties: { components: { type: "array" } } },
     };
-    const reworded = { ...renderTool, description: "Component reference:\nDataTable(rows,columns)" };
+    const reworded = { ...renderTool, description: "Component reference:\nColumn(children,component)" };
     const reschema = {
       ...renderTool,
       parametersJsonSchema: { type: "object", properties: { components: { type: "object" } } },

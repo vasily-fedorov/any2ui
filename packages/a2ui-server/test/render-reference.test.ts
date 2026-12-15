@@ -39,14 +39,13 @@ describe("componentReference", () => {
     }
   });
 
-  test("DataTable shows the exact property names the model guessed wrong without it", () => {
-    const line = byName.get("DataTable");
-    expect(line).toContain("columns: array");
-    expect(line).toContain("rows:");
-    expect(line).toContain("columns.{key!,label!,type}");
-    expect(line).toContain('component: "DataTable"');
-    expect(line).not.toContain("dataset:");
-    expect(line).not.toContain("field:");
+  test("List and Column show the exact property names the model needs", () => {
+    const list = byName.get("List");
+    expect(list).toContain("children: id-list-or-{componentId,path}");
+    expect(list).toContain('component: "List"');
+    const column = byName.get("Column");
+    expect(column).toContain("children: id-list-or-{componentId,path}");
+    expect(column).toContain('component: "Column"');
   });
 
   test("allOf-composed components are not empty", () => {

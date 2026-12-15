@@ -15,7 +15,7 @@ import commonTypesData from "./data/common-types.json" with { type: "json" };
  */
 
 /** `catalogId` sent in `createSurface` and used to resolve every component ref. */
-export const CATALOG_ID = "https://a2ui.local/catalogs/a2ui/v1/catalog.json";
+export const CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 
 /**
  * The id a relative ref inside `common-types.json` resolves to.
@@ -41,205 +41,15 @@ export type JsonSchema = Record<string, unknown>;
 export interface CatalogDoc {
   catalogId: string;
   protocolVersion: "1.0";
-  /** Every renderable component, basic and custom, keyed by its `component` value. */
+  /** Every renderable basic component, keyed by its `component` value. */
   components: Record<string, JsonSchema>;
-  /** Reserved for A2UI function definitions; this catalog declares none. */
+  /** Official A2UI function definitions shipped with the basic catalog. */
   functions: Record<string, JsonSchema>;
 }
 
 /**
- * Copy-on-write spread of the vendored JSON, with our five components merged
- * in. The vendored files stay untouched on disk, so re-copying them after a
- * `web_core` upgrade is a byte-for-byte drop-in.
- */
-const CUSTOM_COMPONENTS: Record<string, JsonSchema> = {
-  // Design §4.2, verbatim property lists. `id` is deliberately not declared:
-  // the basic components do not declare it either, and none of these schemas
-  // sets `additionalProperties: false` at the root, so the wire envelope's
-  // `id` validates alongside the component's own fields.
-  DataTable: {
-    type: "object",
-    description:
-      "A table over a dataset, one row per record, with an optional per-row selection action.",
-    properties: {
-      component: { const: "DataTable" },
-      columns: {
-        type: "array",
-        description: "Columns in display order.",
-        items: {
-          type: "object",
-          properties: {
-            key: { type: "string", description: "Path into the row object." },
-            label: { type: "string" },
-            type: { enum: ["text", "number", "date", "status", "currency"] },
-          },
-          required: ["key", "label"],
-        },
-      },
-      rows: {
-        description: "Ready-made rows, or a binding to an array in the data model.",
-        oneOf: [
-          { type: "array", items: { type: "object" } },
-          {
-            type: "object",
-            properties: { "@path": { type: "string" } },
-            required: ["@path"],
-            additionalProperties: false,
-          },
-        ],
-      },
-      rowAction: {
-        type: "object",
-        description: "Event emitted when a row is clicked.",
-        properties: {
-          event: { type: "string" },
-          idField: { type: "string", default: "id" },
-        },
-        required: ["event"],
-      },
-      emptyText: { type: "string" },
-    },
-    required: ["component", "columns", "rows"],
-  },
-  RecordCard: {
-    type: "object",
-    description:
-      "One entity's identifying fields and details, with optional follow-up actions.",
-    properties: {
-      component: { const: "RecordCard" },
-      title: { $ref: "common_types.json#/$defs/DynamicString" },
-      subtitle: { $ref: "common_types.json#/$defs/DynamicString" },
-      fields: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            label: { type: "string" },
-            value: { type: ["string", "number", "boolean", "null"] },
-            emphasis: { enum: ["normal", "warning", "danger"] },
-          },
-          required: ["label", "value"],
-        },
-      },
-      sections: {
-        type: "array",
-        description: "Additional titled groups of fields.",
-        items: {
-          type: "object",
-          properties: {
-            title: { type: "string" },
-            fields: { type: "array", items: { type: "object" } },
-          },
-          required: ["title", "fields"],
-        },
-      },
-      actions: { $ref: "common_types.json#/$defs/ChildList" },
-    },
-    required: ["component", "title", "fields"],
-  },
-  FormCard: {
-    type: "object",
-    description:
-      "A form that collects the parameters an operation is missing and submits them as one proposal.",
-    properties: {
-      component: { const: "FormCard" },
-      title: { type: "string" },
-      description: { type: "string" },
-      fields: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            name: { type: "string", description: "API parameter name." },
-            label: { type: "string" },
-            type: { enum: ["text", "number", "date", "select", "textarea", "checkbox"] },
-            required: { type: "boolean" },
-            options: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: { value: {}, label: { type: "string" } },
-              },
-            },
-            default: {},
-            help: { type: "string" },
-          },
-          required: ["name", "label", "type"],
-        },
-      },
-      readonlyFields: {
-        type: "array",
-        description: "Fields known from context; shown but not editable.",
-        items: { type: "object" },
-      },
-      submitLabel: { type: "string" },
-      submitAction: {
-        type: "object",
-        properties: {
-          event: { type: "string" },
-          proposalId: { type: "string" },
-        },
-        required: ["event", "proposalId"],
-      },
-    },
-    required: ["component", "fields", "submitAction"],
-  },
-  ConfirmCard: {
-    type: "object",
-    description:
-      "Confirmation of a frozen write request, with a field-by-field diff before it runs.",
-    properties: {
-      component: { const: "ConfirmCard" },
-      proposalId: { type: "string", description: "Identifier of the frozen request." },
-      title: { type: "string" },
-      summary: { type: "string" },
-      operation: { type: "string", description: "Target API operationId." },
-      method: { type: "string" },
-      path: { type: "string" },
-      diff: {
-        type: "array",
-        description: "Fields being changed: before → after.",
-        items: {
-          type: "object",
-          properties: {
-            field: { type: "string" },
-            from: {},
-            to: {},
-            sensitive: { type: "boolean" },
-          },
-          required: ["field", "to"],
-        },
-      },
-      destructive: { type: "boolean" },
-      confirmAction: {
-        type: "object",
-        properties: { event: { type: "string" }, proposalId: { type: "string" } },
-        required: ["event", "proposalId"],
-      },
-      cancelLabel: { type: "string" },
-    },
-    required: ["component", "title", "proposalId", "confirmAction"],
-  },
-  HealthCard: {
-    type: "object",
-    description: "Target API health: status, version, latency and the checked path.",
-    properties: {
-      component: { const: "HealthCard" },
-      status: { enum: ["ok", "degraded", "down", "unknown"] },
-      version: { type: ["string", "null"] },
-      latencyMs: { type: ["number", "null"] },
-      httpStatus: { type: ["number", "null"] },
-      message: { type: "string" },
-      checkedPath: { type: "string" },
-      docsUrl: { type: ["string", "null"] },
-    },
-    required: ["component", "status", "message"],
-  },
-};
-
-/**
- * The full catalog schema: the vendored document, re-identified as *our*
- * catalog, plus the five custom components.
+ * The full catalog schema: the vendored basic-catalog document, re-identified
+ * as *our* catalog.
  *
  * `$id` is rewritten deliberately. Relative refs inside the document
  * (`common_types.json#/$defs/...`) resolve against `$id`, so hosting the doc at
@@ -248,10 +58,7 @@ const CUSTOM_COMPONENTS: Record<string, JsonSchema> = {
  * while claiming the local `catalogId` would leave the two disagreeing and the
  * refs pointing at a URL the client never sees.
  */
-const mergedComponents: Record<string, JsonSchema> = {
-  ...basicCatalogData.components,
-  ...CUSTOM_COMPONENTS,
-};
+const mergedComponents: Record<string, JsonSchema> = basicCatalogData.components;
 
 const catalogSchema: JsonSchema = {
   ...basicCatalogData,
@@ -283,12 +90,12 @@ const COMMON_TYPES_ID = siblingId(CATALOG_ID, "common_types.json");
 const commonTypesSchema: JsonSchema = { ...commonTypesData, $id: COMMON_TYPES_ID };
 
 /**
- * The merged schema documents, by the file name a relative `$ref` uses.
+ * The catalog schema documents, by the file name a relative `$ref` uses.
  *
  * `schema-walk.ts` resolves refs against these instead of against ajv, so it
- * sees exactly the component map the validators were compiled from — custom
- * components included. Exported as the same object ajv registers, not a copy:
- * a second spread would be a drift risk.
+ * sees exactly the component map the validators were compiled from. Exported as
+ * the same object ajv registers, not a copy: a second spread would be a drift
+ * risk.
  */
 export const catalogDocument: JsonSchema = catalogSchema;
 export const commonTypesDocument: JsonSchema = commonTypesSchema;
@@ -327,7 +134,7 @@ export const catalog: CatalogDoc = {
   catalogId: CATALOG_ID,
   protocolVersion: "1.0",
   components: mergedComponents,
-  functions: {},
+  functions: basicCatalogData.functions ?? {},
 };
 
 /**
@@ -362,17 +169,12 @@ const PURPOSE_OVERRIDES: Record<string, string> = {
   CheckBox: "a labelled checkbox bound to a boolean value",
   ChoicePicker: "lets the user select one or more options from a list",
   Column: "stacks its children vertically",
-  ConfirmCard: "confirms a frozen write request, showing a per-field diff",
-  DataTable: "a table over a dataset with an optional per-row action",
   DateTimeInput: "captures a date and/or time",
   Divider: "a visual separator between blocks",
-  FormCard: "collects missing parameters and submits them as one proposal",
-  HealthCard: "target API health: status, version, latency",
   Icon: "a named icon",
   Image: "an image from a URL",
   List: "a vertical or horizontal list of children",
   Modal: "shows content when a trigger component is activated",
-  RecordCard: "one entity's fields and details, with actions",
   Row: "arranges its children horizontally",
   Slider: "a numeric value chosen on a slider",
   Tabs: "titled tabs, each holding a child component",

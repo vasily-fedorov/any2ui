@@ -116,17 +116,26 @@ function datasetKey(params: Record<string, unknown> = {}): string {
   return `result:GetPets:${sha256Hex(stableStringify(params)).slice(0, 8)}`;
 }
 
-function layoutFor(params: Record<string, unknown> = {}): Record<string, unknown> {
+function basicTable(
+  datasetKey: string,
+  columns: string[] = ["id", "name"],
+): Record<string, unknown> {
   return {
     components: [
-      {
-        id: "root",
-        component: "DataTable",
-        columns: [{ key: "id", label: "ID" }],
-        rows: { "@path": `/datasets/${datasetKey(params)}/rows` },
-      },
+      { id: "root", component: "Column", children: ["rows"] },
+      { id: "rows", component: "List", children: { componentId: "row", path: `/datasets/${datasetKey}/rows` } },
+      { id: "row", component: "Row", children: columns.map((_, index) => `c${index}`) },
+      ...columns.map((field, index) => ({
+        id: `c${index}`,
+        component: "Text",
+        text: { "@path": field },
+      })),
     ],
   };
+}
+
+function layoutFor(params: Record<string, unknown> = {}): Record<string, unknown> {
+  return basicTable(datasetKey(params), ["id"]);
 }
 
 function deps(overrides: Partial<ServerDeps> = {}): ServerDeps {
@@ -197,7 +206,7 @@ describe("POST /api/chat", () => {
 
     const surface = chunks.filter((chunk) => chunk["type"] === "data-surface");
     const structure = surface.find((chunk) => chunk["id"] === "main");
-    expect(JSON.stringify(structure?.["data"])).toContain("DataTable");
+    expect(JSON.stringify(structure?.["data"])).toContain("Column");
     expect(JSON.stringify(structure?.["data"])).not.toContain("doggie");
 
     const second = await app.request("/api/chat", {

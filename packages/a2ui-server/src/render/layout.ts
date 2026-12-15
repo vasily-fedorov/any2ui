@@ -4,7 +4,6 @@ import { catalog, catalogComponentNames, componentValidator } from "./catalog";
 import {
   ARRAY_ITEM,
   childSlotsFor,
-  dataBindingPropsFor,
   unionDescriptionAt,
   unionObjectBranchCountAt,
 } from "./schema-walk";
@@ -17,8 +16,8 @@ import {
  * Checks, in the order the design lists them:
  *
  * 0. the wire envelope — every entry is an object with a non-empty string `id`
- *    and `component`. Neither the vendored nor the custom schemas declare
- *    `id` (they validate a component body, not the envelope), while
+ *    and `component`. The vendored basic schemas do not declare `id` (they
+ *    validate a component body, not the envelope), while
  *    `web_core`'s `InternalComponentPayload.id` is mandatory, so an id-less
  *    layout would otherwise pass and then fail to render;
  * 1. exactly one root — a component nobody references — and its id is `root`,
@@ -28,9 +27,8 @@ import {
  *    that count are read from the component's *schema* (`schema-walk.ts`), so
  *    payload that happens to use a key like `children` is not an edge;
  * 3. no cycles;
- * 4. every component type exists in the merged catalog and its properties
- *    satisfy that component's schema (custom components validate too, because
- *    they are in the same catalog the validators were compiled from);
+ * 4. every component type exists in the official basic catalog and its
+ *    properties satisfy that component's schema;
  * 5. required fields are present — the schema `required` list does this, plus
  *    one explicit rule: a component whose schema requires `children` must give
  *    a non-empty array. `ChildList` has no `minItems`, so a `Column` with
@@ -102,11 +100,10 @@ function collectListRefs(value: unknown, at: string, refs: Reference[]): void {
 /**
  * Every child reference a component makes, with its location.
  *
- * The positions come from the component's schema, not from key names, so a
- * `DataTable` over rows that carry `children`, a `FormCard` field whose
- * `default` carries `child`, and an `Action`'s `context` never register as
- * edges. `childSlotsFor` walks `properties`/`items`/`allOf` and stops at refs
- * to `$defs/Child`, `ChildList`, `ComponentId`; nothing else is followed.
+ * The positions come from the component's schema, not from key names, so an
+ * `Action`'s `context` never registers as an edge. `childSlotsFor` walks
+ * `properties`/`items`/`allOf` and stops at refs to `$defs/Child`, `ChildList`,
+ * `ComponentId`; nothing else is followed.
  */
 function referencesOf(component: A2uiComponent): Reference[] {
   const refs: Reference[] = [];
@@ -268,10 +265,11 @@ function schemaErrors(index: number, component: A2uiComponent): string[] {
   //
   // Two keywords at the union's own path survive the collapse, and only when the
   // union has exactly one object-shaped branch. Then the stray key or missing
-  // field is unambiguous — `DataTable.rows` is array | binding, the binding is
-  // the only object, so `rows: unexpected property "bogus"` is a real diagnosis
-  // — and the branch must have been the one the value carried, because there is
-  // no other object branch ajv could have complained about at this path.
+  // field is unambiguous — a `ChildList` is array | template object, the
+  // template is the only object, so `children: unexpected property "bogus"` is
+  // a real diagnosis — and the branch must have been the one the value carried,
+  // because there is no other object branch ajv could have complained about at
+  // this path.
   //
   // With two or more object branches ajv reports each failing branch's
   // `required`/`additionalProperties` at the union's own path, and the lines
@@ -338,26 +336,6 @@ function emptyChildrenError(index: number, component: A2uiComponent): string | n
   return null;
 }
 
-/**
- * Inline arrays where the component expects a data binding.
- *
- * The schema permits both shapes, so only the server can tell the model that
- * inlining is the wrong one; the error names the component and the property so
- * the single repair budget is enough to fix it.
- */
-function inlineBindingErrors(index: number, component: A2uiComponent): string[] {
-  const lines: string[] = [];
-  for (const prop of dataBindingPropsFor(component.component)) {
-    const value = component[prop];
-    if (!Array.isArray(value)) continue;
-    lines.push(
-      `${where(index, component)}: ${prop} must be a binding, not an inline array — ` +
-        `write {"@path": "/datasets/<ref>/rows"} and put the rows in the data model`,
-    );
-  }
-  return lines;
-}
-
 /** Every string under a component that is a JSON pointer into the data model. */
 function pathsOf(value: unknown, out: string[], depth = 0): void {
   if (depth > 8) return;
@@ -368,6 +346,8 @@ function pathsOf(value: unknown, out: string[], depth = 0): void {
   if (!isRecord(value)) return;
   const path = value["@path"];
   if (typeof path === "string") out.push(path);
+  const children = value["children"];
+  if (isRecord(children) && typeof children["path"] === "string") out.push(children["path"]);
   for (const entry of Object.values(value)) pathsOf(entry, out, depth + 1);
 }
 
@@ -405,43 +385,43 @@ function danglingPathErrors(
 }
 
 /**
- * The proposal ids a card would submit or confirm, with their property path.
+ * Every literal `proposalId` under a component's `action`, with its property path.
  *
- * Only the two write cards carry one: FormCard names it on `submitAction`, and
- * ConfirmCard on both `proposalId` and `confirmAction`. A card rendered before
- * any write tool ran cannot name a real proposal, so the caller passes the
- * session's own proposal ids and the prompt's invented value is caught here.
+ * The basic catalog has no write card; a write is confirmed by a `Button` whose
+ * `action.event.context` carries the proposal id. A component rendered before any
+ * write tool ran cannot name a real proposal, so the caller passes the session's
+ * own proposal ids and the prompt's invented value is caught here.
  */
 function proposalIdsOf(component: A2uiComponent): Array<{ at: string; id: string }> {
   const found: Array<{ at: string; id: string }> = [];
-  if (component.component === "FormCard") {
-    const submit = component["submitAction"];
-    if (isRecord(submit) && typeof submit["proposalId"] === "string" && submit["proposalId"] !== "") {
-      found.push({ at: "submitAction.proposalId", id: submit["proposalId"] });
+  const visit = (value: unknown, path: string): void => {
+    if (Array.isArray(value)) {
+      value.forEach((entry, index) => visit(entry, `${path}[${index}]`));
+      return;
     }
-  }
-  if (component.component === "ConfirmCard") {
-    const proposalId = component["proposalId"];
-    if (typeof proposalId === "string" && proposalId !== "") {
-      found.push({ at: "proposalId", id: proposalId });
+    if (!isRecord(value)) return;
+    for (const [key, child] of Object.entries(value)) {
+      const nextPath = path === "" ? key : `${path}.${key}`;
+      if (key === "proposalId" && typeof child === "string" && child !== "") {
+        found.push({ at: nextPath, id: child });
+      } else {
+        visit(child, nextPath);
+      }
     }
-    const confirm = component["confirmAction"];
-    if (isRecord(confirm) && typeof confirm["proposalId"] === "string" && confirm["proposalId"] !== "") {
-      found.push({ at: "confirmAction.proposalId", id: confirm["proposalId"] });
-    }
-  }
+  };
+  if (isRecord(component["action"])) visit(component["action"], "action");
   return found;
 }
 
 /**
- * A card's proposal id must name a proposal the session actually holds.
+ * A rendered proposal id must name a proposal the session actually holds.
  *
- * A live turn showed the model skipping the write tool and rendering a FormCard
- * whose `submitAction.proposalId` was the operation name (`addPet`), which the
- * client then POSTed to `/api/execute` as an unknown proposal. The schema-only
- * check cannot catch it (any non-empty string is valid), so the orchestrator
- * supplies the session's proposal ids and the model gets one repair round with
- * the available ids named.
+ * A live turn showed the model skipping the write tool and rendering a
+ * confirmation card whose `proposalId` was the operation name (`addPet`), which
+ * the client then POSTed to `/api/execute` as an unknown proposal. The
+ * schema-only check cannot catch it (any non-empty string is valid), so the
+ * orchestrator supplies the session's proposal ids and the model gets one
+ * repair round with the available ids named.
  */
 function unknownProposalErrors(
   index: number,
@@ -520,14 +500,11 @@ export interface LayoutValidationOptions {
  * The input is typed, but it comes from a model: a non-object entry must produce
  * an error line, not a `TypeError`, so every entry is treated as unknown first.
  *
- * Two rules are structural rather than schema-deep:
- *
- * - a data-bearing property (`DataTable.rows` and anything shaped like it) must
- *   be a `{"@path"}` binding, never an inline array. The schema accepts both, but
- *   inlining rows means the row payload travels inside the component instead of
- *   the data model, which is the one place the design forbids it.
- * - every `@path` under `/datasets/` must name a dataset the session actually
- *   holds; a dangling ref renders an empty surface with no error anywhere else.
+ * One rule is structural rather than schema-deep: every `@path` under `/datasets/`
+ * — including a `List.children.path` template path — must name a dataset the
+ * session actually holds; a dangling ref renders an empty surface with no error
+ * anywhere else. Components are otherwise validated against the official basic
+ * catalog only.
  */
 export function validateLayout(
   components: readonly A2uiComponent[],
@@ -588,7 +565,6 @@ export function validateLayout(
     schemaLines.push(...schemaErrors(member.index, component));
     const empty = emptyChildrenError(member.index, component);
     if (empty !== null) schemaLines.push(empty);
-    schemaLines.push(...inlineBindingErrors(member.index, component));
     schemaLines.push(...danglingPathErrors(member.index, component, options.datasetKeys));
     schemaLines.push(...unknownProposalErrors(member.index, component, options.proposalIds));
   }
@@ -717,29 +693,38 @@ function escapePointerSegment(segment: string): string {
 }
 
 /**
- * The last-resort layout: a `DataTable` over the digest's dataset (design §4.4).
+ * The last-resort layout: a basic `Column`/`List` table over the digest's
+ * dataset (design §4.4).
  *
  * Used after the single repair cycle fails. Columns come from the digest's
  * observed fields — never invented — capped at six and led by `id`/`name`/
- * `status` when present; rows are the dataset path, so no row payload travels
- * to the client inside the layout. The result is validated in the test suite, so
- * a fallback that would itself be rejected fails the build.
+ * `status` when present; the `List` template binds to the dataset path, so no
+ * row payload travels to the client inside the layout. The result is validated
+ * in the test suite, so a fallback that would itself be rejected fails the
+ * build.
  *
  * The digest ref is an entity id, not a pointer segment, so it is escaped per
  * RFC 6901: a ref containing `/` or `~` would otherwise address the wrong node.
  */
 export function fallbackTableLayout(digest: ResultDigest): A2uiComponent[] {
-  const columns = fallbackColumns(digest.fields).map((key) => ({
-    key,
-    label: labelFor(key),
-  }));
+  const fields = fallbackColumns(digest.fields);
+  if (fields.length === 0) {
+    return [{ id: "root", component: "Text", text: "No records matched." }];
+  }
+  const rowPath = `/datasets/${escapePointerSegment(digest.ref)}/rows`;
+  const columnIds = fields.map((_, index) => `c${index}`);
   return [
+    { id: "root", component: "Column", children: ["rows"] },
     {
-      id: "root",
-      component: "DataTable",
-      columns,
-      rows: { "@path": `/datasets/${escapePointerSegment(digest.ref)}/rows` },
-      emptyText: "No records matched.",
+      id: "rows",
+      component: "List",
+      children: { componentId: "row", path: rowPath },
     },
+    { id: "row", component: "Row", children: columnIds },
+    ...fields.map((field, index) => ({
+      id: `c${index}`,
+      component: "Text",
+      text: { "@path": field },
+    })),
   ];
 }

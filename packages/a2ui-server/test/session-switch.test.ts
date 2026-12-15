@@ -108,28 +108,25 @@ function petDatasetKey(): string {
   }).key;
 }
 
-const LAYOUT: Record<string, unknown> = {
-  components: [
-    {
-      id: "root",
-      component: "DataTable",
-      columns: [{ key: "id", label: "ID" }],
-      rows: { "@path": `/datasets/${petDatasetKey()}/rows` },
-    },
-  ],
-};
-
-function layoutFor(key: string): Record<string, unknown> {
+function basicTable(datasetKey: string, columns: string[] = ["id", "name"]): Record<string, unknown> {
   return {
     components: [
-      {
-        id: "root",
-        component: "DataTable",
-        columns: [{ key: "id", label: "ID" }],
-        rows: { "@path": `/datasets/${key}/rows` },
-      },
+      { id: "root", component: "Column", children: ["rows"] },
+      { id: "rows", component: "List", children: { componentId: "row", path: `/datasets/${datasetKey}/rows` } },
+      { id: "row", component: "Row", children: columns.map((_, index) => `c${index}`) },
+      ...columns.map((field, index) => ({
+        id: `c${index}`,
+        component: "Text",
+        text: { "@path": field },
+      })),
     ],
   };
+}
+
+const LAYOUT: Record<string, unknown> = basicTable(petDatasetKey(), ["id"]);
+
+function layoutFor(key: string): Record<string, unknown> {
+  return basicTable(key, ["id"]);
 }
 
 const USAGE = { promptTokens: 100, completionTokens: 10, cacheHitTokens: 80 };

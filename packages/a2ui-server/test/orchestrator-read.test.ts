@@ -193,20 +193,26 @@ function datasetKey(params: Record<string, unknown> = {}): string {
   return `result:GetPets:${sha256Hex(stableStringify(params)).slice(0, 8)}`;
 }
 
-function tableArgs(params: Record<string, unknown> = {}): Record<string, unknown> {
+function basicTable(
+  datasetKey: string,
+  columns: string[] = ["id", "name"],
+): Record<string, unknown> {
   return {
     components: [
-      {
-        id: "root",
-        component: "DataTable",
-        columns: [
-          { key: "id", label: "ID" },
-          { key: "name", label: "Name" },
-        ],
-        rows: { "@path": `/datasets/${datasetKey(params)}/rows` },
-      },
+      { id: "root", component: "Column", children: ["rows"] },
+      { id: "rows", component: "List", children: { componentId: "row", path: `/datasets/${datasetKey}/rows` } },
+      { id: "row", component: "Row", children: columns.map((_, index) => `c${index}`) },
+      ...columns.map((field, index) => ({
+        id: `c${index}`,
+        component: "Text",
+        text: { "@path": field },
+      })),
     ],
   };
+}
+
+function tableArgs(params: Record<string, unknown> = {}): Record<string, unknown> {
+  return basicTable(datasetKey(params), ["name", "status"]);
 }
 
 const TABLE_ARGS = tableArgs();
@@ -258,7 +264,7 @@ describe("read turn", () => {
     const surfaces = surfaceParts(h.chunks);
     const structure = surfaces.find((part) => part.id === "main");
     expect(structure).toBeDefined();
-    expect(structure!.json).toContain("DataTable");
+    expect(structure!.json).toContain("List");
     expect(structure!.json).toContain("@path");
     expect(structure!.json).not.toContain("doggie");
 
@@ -312,7 +318,7 @@ describe("read turn", () => {
 
     const first = surfaceParts(h.chunks).find((part) => part.id === "main")!.json;
     expect(first).toContain("createSurface");
-    expect(first).toContain("https://a2ui.local/catalogs/a2ui/v1/catalog.json");
+    expect(first).toContain("https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json");
   });
 
   test("tool args идут в params, а результат — в дайджест, не в компоненты", async () => {
@@ -601,7 +607,7 @@ describe("turn preamble", () => {
 });
 
 describe("layout validation", () => {
-  const BROKEN = { components: [{ id: "nope", component: "DataTable", columns: [] }] };
+  const BROKEN = { components: [{ id: "nope", component: "List" }] };
 
   test("одна ошибка — один ретрай, второй провал — fallback", async () => {
     const h = await collect([
@@ -620,7 +626,7 @@ describe("layout validation", () => {
 
     const surfaces = surfaceParts(h.chunks);
     const structure = surfaces.find((part) => part.id === "main")!.json;
-    expect(structure).toContain("DataTable");
+    expect(structure).toContain("List");
     expect(structure).toContain("@path");
     expect(structure).not.toContain("doggie");
 
@@ -643,7 +649,7 @@ describe("layout validation", () => {
     expect(metric["validationRetries"]).toBe(1);
     expect(metric["fallback"]).toBe(false);
     expect(metric["renderMode"]).toBe("layout");
-    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("DataTable");
+    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("List");
   });
 
   test("модель прочитала данные, но не отрендерила — fallback", async () => {
@@ -654,7 +660,7 @@ describe("layout validation", () => {
     const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
     expect(metric["fallback"]).toBe(true);
     expect(metric["renderMode"]).toBe("fallback");
-    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("DataTable");
+    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("List");
   });
 });
 
@@ -716,7 +722,7 @@ describe("fallback binds the dataset this turn last read", () => {
 
 describe("layout acceptance in one message", () => {
   test("[GOOD, BAD] keeps the accepted layout and does not claim a fallback", async () => {
-    const broken = { components: [{ id: "nope", component: "DataTable", columns: [] }] };
+    const broken = { components: [{ id: "nope", component: "List" }] };
     const h = await collect([
       [
         { type: "tool-call", id: "c1", name: "GetPets", args: {} },
@@ -734,7 +740,7 @@ describe("layout acceptance in one message", () => {
     expect(metric["renderMode"]).toBe("layout");
     expect(metric["fallback"]).toBe(false);
     const structure = surfaceParts(h.chunks).find((part) => part.id === "main")!.json;
-    expect(structure).toContain("DataTable");
+    expect(structure).toContain("List");
     expect(structure).toContain("@path");
   });
 });
@@ -867,9 +873,8 @@ describe("dangling dataset refs", () => {
       components: [
         {
           id: "root",
-          component: "DataTable",
-          columns: [{ key: "id", label: "ID" }],
-          rows: { "@path": "/datasets/result:GetPets:ghost/rows" },
+          component: "Text",
+          text: { "@path": "/datasets/result:GetPets:ghost/rows" },
         },
       ],
     };
@@ -883,31 +888,6 @@ describe("dangling dataset refs", () => {
     const text = rejection?.role === "tool" ? rejection.content : "";
     expect(text).toContain("result:GetPets:ghost");
     expect(text).toContain("does not resolve");
-    const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
-    expect(metric["validationRetries"]).toBe(1);
-    expect(metric["renderMode"]).toBe("layout");
-  });
-
-  test("inline rows are rejected as a binding violation, naming component and prop", async () => {
-    const inline = {
-      components: [
-        {
-          id: "root",
-          component: "DataTable",
-          columns: [{ key: "id", label: "ID" }],
-          rows: [{ id: 1, name: "doggie" }],
-        },
-      ],
-    };
-    const h = await collect([
-      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
-      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: inline }, { type: "finish", usage: USAGE }],
-      [{ type: "tool-call", id: "c3", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
-    ]);
-    const rejection = h.requests[2]?.messages.at(-1);
-    const text = rejection?.role === "tool" ? rejection.content : "";
-    expect(text).toContain("components[0] (root)");
-    expect(text).toContain("rows must be a binding");
     const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
     expect(metric["validationRetries"]).toBe(1);
     expect(metric["renderMode"]).toBe("layout");
@@ -1086,12 +1066,15 @@ describe("write cards must cite a composed proposal", () => {
   function formArgs(proposalId: string): Record<string, unknown> {
     return {
       components: [
+        { id: "root", component: "Column", children: ["name", "submit"] },
+        { id: "name", component: "TextField", label: "Name", value: { "@path": "/form/name" } },
         {
-          id: "root",
-          component: "FormCard",
-          fields: [{ name: "name", label: "Name", type: "text" }],
-          submitAction: { event: "submit", proposalId },
+          id: "submit",
+          component: "Button",
+          child: "submitLabel",
+          action: { event: { name: "confirm", context: { proposalId } } },
         },
+        { id: "submitLabel", component: "Text", text: "Submit" },
       ],
     };
   }
@@ -1115,15 +1098,15 @@ describe("write cards must cite a composed proposal", () => {
     expect(h.requests).toHaveLength(3);
     const rejection = h.requests[2]?.messages.filter((message) => message.role === "tool").at(-1);
     const text = rejection?.role === "tool" ? rejection.content : "";
-    expect(text).toContain('submitAction.proposalId names proposal "addPet"');
+    expect(text).toContain('action.event.context.proposalId names proposal "addPet"');
     expect(text).toContain("available: none");
     const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
     expect(metric["validationRetries"]).toBe(1);
     expect(metric["fallback"]).toBe(false);
-    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("DataTable");
+    expect(surfaceParts(h.chunks).find((part) => part.id === "main")!.json).toContain("List");
   });
 
-  test("a FormCard naming the composed proposal passes", async () => {
+  test("a Button naming the composed proposal passes", async () => {
     const createPet = op({
       id: "CreatePet",
       method: "POST",
@@ -1177,7 +1160,7 @@ describe("write cards must cite a composed proposal", () => {
 
     expect(session.proposals.has("p-CreatePet-loyw3v28")).toBe(true);
     const surface = surfaceParts(chunks).find((part) => part.id === "main")!.json;
-    expect(surface).toContain("FormCard");
+    expect(surface).toContain("Button");
     expect(surface).toContain("p-CreatePet-loyw3v28");
   });
 });

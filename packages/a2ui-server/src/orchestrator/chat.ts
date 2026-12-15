@@ -429,7 +429,7 @@ function describeProposal(proposal: Proposal, missingFields: readonly FormField[
   ];
   if (missingFields.length > 0) {
     const fields = missingFields.map((field) => field.name).join(", ");
-    lines.push(`missingFields: ${fields} (collect them in a FormCard and submit them)`);
+    lines.push(`missingFields: ${fields} (collect them in TextFields and submit them)`);
   }
   if (proposal.diff.length > 0) {
     const changes = proposal.diff
@@ -437,9 +437,15 @@ function describeProposal(proposal: Proposal, missingFields: readonly FormField[
       .join("; ");
     lines.push(`diff: ${changes}`);
   }
+  const formHint =
+    missingFields.length > 0
+      ? ` and TextField components for ${missingFields.map((f) => f.name).join(", ")} bound to /form/<field>`
+      : "";
   lines.push(
-    `render a ${missingFields.length > 0 ? "FormCard" : "ConfirmCard"} whose submitAction names ` +
-      `this proposal, with event "confirm"`,
+    `render a basic Column with Text${formHint} and a Button whose action.event is ` +
+      `{"name":"confirm","context":{"proposalId":"${proposal.id}"` +
+      (missingFields.length > 0 ? `,<field>:{"@path":"/form/<field>"}` : "") +
+      `}}; never invent proposalId`,
   );
   return lines.join("\n");
 }
@@ -620,7 +626,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
 
       // A write stops here on purpose: the proposal is frozen and stored, and only
       // a confirmed `/api/execute` may perform HTTP. Returning the id is how the
-      // model learns the value it must put into `submitAction`.
+      // model learns the value it must put into `action.event.context.proposalId`.
       ctx.session.proposals.set(composed.proposal.id, composed.proposal);
       return { content: describeProposal(composed.proposal, composed.missingFields) };
     }
