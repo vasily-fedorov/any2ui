@@ -1,6 +1,11 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
 import type { UIDataTypes, UIMessage, UIMessageChunk } from "ai";
-import type { DataGoalsPart, DataHealthPart, DataSurfacePart } from "@a2ui/shared-protocol";
+import type {
+  A2uiWireMessage,
+  DataGoalsPart,
+  DataHealthPart,
+  DataSurfacePart,
+} from "@a2ui/shared-protocol";
 import type { DataNoticePart, StreamChunk } from "../orchestrator/chat";
 
 /**
@@ -34,6 +39,38 @@ export interface ChunkEmitter {
   finish(): ServerChunk[];
 }
 
+function surfaceUiChunks(chunk: Extract<StreamChunk, { type: "surface" }>): ServerChunk[] {
+  const structure: A2uiWireMessage[] = [];
+  const data: A2uiWireMessage[] = [];
+  for (const op of chunk.operations) {
+    if ("createSurface" in op) {
+      const { surfaceId, catalogId, components, dataModel } = op.createSurface;
+      structure.push({ version: "1.0", createSurface: { surfaceId, catalogId } });
+      if (components !== undefined) {
+        structure.push({ version: "1.0", updateComponents: { surfaceId, components } });
+      }
+      if (dataModel !== undefined) {
+        data.push({ version: "1.0", updateDataModel: { surfaceId, path: "/", value: dataModel } });
+      }
+    } else if ("updateDataModel" in op) {
+      data.push(op);
+    } else {
+      structure.push(op);
+    }
+  }
+  const out: ServerChunk[] = [
+    { type: "data-surface", id: chunk.id, data: { messages: structure } } as ServerChunk,
+  ];
+  if (data.length > 0) {
+    out.push({
+      type: "data-surface",
+      id: `${chunk.id}:data`,
+      data: { messages: data },
+    } as ServerChunk);
+  }
+  return out;
+}
+
 /**
  * Opens and closes the text part exactly once across a turn.
  *
@@ -46,6 +83,7 @@ export function createChunkEmitter(): ChunkEmitter {
   let textOpen = false;
   return {
     emit(chunk: StreamChunk): ServerChunk[] {
+      if (chunk.type === "surface") return surfaceUiChunks(chunk);
       if (chunk.type !== "text") return [chunk];
       if (chunk.text.length === 0) return [];
       if (!textOpen) {

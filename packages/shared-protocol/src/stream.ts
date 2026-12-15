@@ -11,9 +11,18 @@ import type { HealthStatus } from "./session";
 export type A2uiComponent = { id: string; component: string } & Record<string, unknown>;
 
 export type A2uiWireMessage =
-  | { version: "1.0"; createSurface: { surfaceId: string; catalogId: string } }
+  | {
+      version: "1.0";
+      createSurface: {
+        surfaceId: string;
+        catalogId: string;
+        components?: A2uiComponent[];
+        dataModel?: Record<string, unknown>;
+      };
+    }
   | { version: "1.0"; updateComponents: { surfaceId: string; components: A2uiComponent[] } }
-  | { version: "1.0"; updateDataModel: { surfaceId: string; path: string; value: unknown } };
+  | { version: "1.0"; updateDataModel: { surfaceId: string; path: string; value: unknown } }
+  | { version: "1.0"; deleteSurface: { surfaceId: string } };
 
 export interface DataSurfacePart {
   type: "data-surface";

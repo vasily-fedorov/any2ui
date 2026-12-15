@@ -60,7 +60,7 @@ export type { TargetRequestOptions, TargetResponse } from "./target/client";
 export { componentReference, renderLayoutDescription } from "./render/reference";
 export { metricsPath, recordTurn } from "./metrics";
 export type { RenderMode, TurnMetric } from "./metrics";
-export { RENDER_LAYOUT_TOOL, runTurn, sessionDigests } from "./orchestrator/chat";
+export { RENDER_LAYOUT_TOOL, runTurn, sessionDigests, surfaceOperations } from "./orchestrator/chat";
 export type {
   DataNoticePart,
   LlmChatMessage,
@@ -70,6 +70,7 @@ export type {
   LlmToolSpec,
   LlmUsage,
   StreamChunk,
+  SurfaceChunk,
   TargetRequestImpl,
   TurnContext,
   TurnMessage,

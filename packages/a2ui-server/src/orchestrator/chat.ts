@@ -28,7 +28,7 @@ import { buildTools } from "../tools/build";
 import type { ToolDefinition } from "../tools/build";
 import { composeProposal } from "../write/compose";
 import type { ToolArgs } from "../write/compose";
-import type { DataGoalsPart, DataHealthPart, DataSurfacePart } from "@a2ui/shared-protocol";
+import type { DataGoalsPart, DataHealthPart } from "@a2ui/shared-protocol";
 
 /**
  * A turn-level notice the client renders as a banner (design has no message
@@ -134,10 +134,16 @@ export interface TurnContext {
   metricSink?: (line: string) => void;
 }
 
+export interface SurfaceChunk {
+  type: "surface";
+  id: string;
+  operations: A2uiWireMessage[];
+}
+
 /** What a turn emits, in order. Text streams as it arrives. */
 export type StreamChunk =
   | { type: "text"; text: string }
-  | DataSurfacePart
+  | SurfaceChunk
   | DataGoalsPart
   | DataHealthPart
   | DataNoticePart;
@@ -160,6 +166,11 @@ const RENDER_LAYOUT_SCHEMA: Record<string, unknown> = {
         'Flat list of A2UI components; exactly one must have id "root" and reference the rest.',
       items: { type: "object" },
     },
+    dataModel: {
+      type: "object",
+      description: "Optional initial root data model for the surface.",
+      additionalProperties: true,
+    },
   },
   required: ["components"],
   additionalProperties: false,
@@ -170,12 +181,9 @@ const RENDER_LAYOUT_SCHEMA: Record<string, unknown> = {
  * the session, so it never outlives the state it describes.
  *
  * It is not on `SessionState` because that shape is shared protocol, while surface
- * bookkeeping is a server transport detail. One consequence to keep in mind since
- * a switch can retarget a session: the marker spans targets, so the first turn
- * after a switch sends `updateComponents` for `main` rather than a fresh
- * `createSurface`. That is correct for a client that keeps its surface across the
- * switch — the id is the same — and the client's reducer opens a missing surface
- * itself, which is why a reloaded page still renders.
+ * bookkeeping is a server transport detail. Every turn emits an inline snapshot:
+ * the first turn sends `createSurface`, later turns send `deleteSurface` first so
+ * the client replaces rather than merges stale components and data.
  */
 const surfaceCreated = new WeakSet<SessionState>();
 
@@ -251,37 +259,31 @@ export function goalsPart(
 }
 
 /**
- * The surface as two parts: structure and data model.
+ * The surface's canonical A2UI wire operations.
  *
- * Two ids on purpose. Component payload and row payload never share a wire
- * message, so "no rows inside component props" is structural rather than a
- * convention, and a large dataset is not re-sent when only the layout changed.
- * Both are idempotent by `id`, as the protocol requires.
+ * One `createSurface` snapshot carries the components and root data model; later
+ * turns on the same session prepend `deleteSurface` so the client replaces the
+ * surface instead of merging stale content.
  */
-export function surfaceChunks(
+export function surfaceOperations(
   session: SessionState,
   components: readonly A2uiComponent[],
-): DataSurfacePart[] {
+  extraDataModel: Record<string, unknown> = {},
+): A2uiWireMessage[] {
   const surfaceId = session.screenContext.surfaceId;
-  const structure: A2uiWireMessage[] = [];
-  if (!surfaceCreated.has(session)) {
-    structure.push({ version: "1.0", createSurface: { surfaceId, catalogId: CATALOG_ID } });
-    surfaceCreated.add(session);
-  }
-  structure.push({ version: "1.0", updateComponents: { surfaceId, components: [...components] } });
-
   const datasets: Record<string, { rows: unknown[] }> = {};
-  for (const [key, entry] of session.datasets) {
-    datasets[key] = { rows: rowsOf(entry) };
+  for (const [key, entry] of session.datasets) datasets[key] = { rows: rowsOf(entry) };
+  const dataModel = { ...extraDataModel, datasets };
+  const operations: A2uiWireMessage[] = [];
+  if (surfaceCreated.has(session)) {
+    operations.push({ version: "1.0", deleteSurface: { surfaceId } });
   }
-  const dataModel: A2uiWireMessage[] = [
-    { version: "1.0", updateDataModel: { surfaceId, path: "/", value: { datasets } } },
-  ];
-
-  return [
-    { type: "data-surface", id: surfaceId, data: { messages: structure } },
-    { type: "data-surface", id: `${surfaceId}:data`, data: { messages: dataModel } },
-  ];
+  surfaceCreated.add(session);
+  operations.push({
+    version: "1.0",
+    createSurface: { surfaceId, catalogId: CATALOG_ID, components: [...components], dataModel },
+  });
+  return operations;
 }
 
 /** The one non-business tool, built once so prompt hashing and the request agree. */
@@ -307,14 +309,24 @@ function llmToolsFor(entries: readonly ToolDefinition[], renderTool: LlmToolSpec
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** `render_layout` args -> component list, or one line the model can act on. */
-function componentsFromArgs(args: unknown): Parsed<A2uiComponent[]> {
+type Layout = { components: A2uiComponent[]; dataModel: Record<string, unknown> };
+
+/** `render_layout` args -> component list and data model, or one line the model can act on. */
+function componentsFromArgs(args: unknown): Parsed<Layout> {
   if (!isRecord(args) || !Array.isArray(args["components"])) {
     return {
       ok: false,
       error:
         'render_layout: "components" must be an array of component objects, ' +
-        'e.g. [{"id":"root","component":"DataTable","columns":[],"rows":{"@path":"..."}}]',
+        'e.g. [{"id":"root","component":"Column","children":["title"]},' +
+        '{"id":"title","component":"Text","text":"Hello"}]',
+    };
+  }
+  const dataModel = args["dataModel"];
+  if (dataModel !== undefined && !isRecord(dataModel)) {
+    return {
+      ok: false,
+      error: 'render_layout: "dataModel" must be an object when present',
     };
   }
   // Entries reach `validateLayout` as they arrived, malformed ones included: its
@@ -322,7 +334,13 @@ function componentsFromArgs(args: unknown): Parsed<A2uiComponent[]> {
   // and filtering here would hide exactly the mistake the model has to fix. The
   // cast states what that validator's own contract already promises — it treats
   // every entry as unknown before trusting it.
-  return { ok: true, value: args["components"] as A2uiComponent[] };
+  return {
+    ok: true,
+    value: {
+      components: args["components"] as A2uiComponent[],
+      dataModel: dataModel ?? {},
+    },
+  };
 }
 
 /** Read-tool args: only `params` is meaningful; a `from` map is a write-path shape. */
@@ -458,7 +476,7 @@ function hashOrNull(value: unknown): string | null {
 interface CallOutcome {
   content: string;
   /** A validated layout to render; `null` means "not accepted". */
-  layout?: readonly A2uiComponent[] | null;
+  layout?: Layout | null;
   /** The layout was rejected and must go back a second time. */
   retryable?: boolean;
   /** A layout was rejected and there is no repair budget left. */
@@ -468,7 +486,7 @@ interface CallOutcome {
 /**
  * Runs one turn and yields its chunks.
  *
- * Chunk order is text deltas as they arrive, then `data-surface`, then
+ * Chunk order is text deltas as they arrive, then `surface`, then
  * `data-goals`. `data-health` is deliberately absent: health is checked on
  * session load and on an explicit request, not on every turn, and a test pins
  * that absence.
@@ -515,7 +533,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   const usage: LlmUsage = { promptTokens: 0, completionTokens: 0, cacheHitTokens: 0 };
   let ttftMs = 0;
   let sawText = false;
-  let layout: readonly A2uiComponent[] | null = null;
+  let layout: Layout | null = null;
   let layoutRetries = 0;
   let layoutExhausted = false;
   let readHappened = false;
@@ -551,7 +569,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
         layoutRetries += 1;
         return { content: parsed.error, retryable: true };
       }
-      const validation = validateLayout(parsed.value, {
+      const validation = validateLayout(parsed.value.components, {
         datasetKeys: [...ctx.session.datasets.keys()],
         proposalIds: [...ctx.session.proposals.keys()],
       });
@@ -732,7 +750,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     if (entry !== undefined) {
       // The model read data but never produced an acceptable layout. A validated
       // table beats a silent client, and `fallback` makes it visible in metrics.
-      layout = fallbackTableLayout(digestFromEntry(entry));
+      layout = { components: fallbackTableLayout(digestFromEntry(entry)), dataModel: {} };
       layoutExhausted = true;
     }
   }
@@ -742,7 +760,13 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   if (layout !== null) {
     fallback = layoutExhausted;
     renderMode = fallback ? "fallback" : "layout";
-    for (const chunk of surfaceChunks(ctx.session, layout)) yield chunk;
+    for (const chunk of [
+      {
+        type: "surface" as const,
+        id: ctx.session.screenContext.surfaceId,
+        operations: surfaceOperations(ctx.session, layout.components, layout.dataModel),
+      },
+    ]) yield chunk;
   }
 
   yield goalsPart(ctx.session, ctx.profile, ctx.processes);

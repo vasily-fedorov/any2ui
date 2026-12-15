@@ -212,9 +212,26 @@ function tableArgs(params: Record<string, unknown> = {}): Record<string, unknown
 const TABLE_ARGS = tableArgs();
 
 function surfaceParts(chunks: readonly StreamChunk[]): { id: string; json: string }[] {
-  return chunks
-    .filter((chunk): chunk is Extract<StreamChunk, { type: "data-surface" }> => chunk.type === "data-surface")
-    .map((chunk) => ({ id: chunk.id, json: JSON.stringify(chunk.data.messages) }));
+  const surface = chunks.find(
+    (chunk): chunk is Extract<StreamChunk, { type: "surface" }> => chunk.type === "surface",
+  );
+  if (surface === undefined) return [];
+  const create = surface.operations.find((op) => "createSurface" in op)?.createSurface;
+  const structure =
+    create === undefined
+      ? null
+      : {
+          surfaceId: create.surfaceId,
+          catalogId: create.catalogId,
+          components: create.components,
+        };
+  return [
+    {
+      id: surface.id,
+      json: JSON.stringify({ createSurface: structure }),
+    },
+    { id: `${surface.id}:data`, json: JSON.stringify(create?.dataModel ?? {}) },
+  ];
 }
 
 describe("read turn", () => {
@@ -268,6 +285,22 @@ describe("read turn", () => {
     expect(metric["processHash"]).toBeNull();
   });
 
+  test("the first surface is an inline createSurface snapshot", async () => {
+    const h = await collect([
+      [{ type: "tool-call", id: "c1", name: "GetPets", args: {} }, { type: "finish", usage: USAGE }],
+      [{ type: "tool-call", id: "c2", name: RENDER_LAYOUT_TOOL, args: TABLE_ARGS }, { type: "finish", usage: USAGE }],
+    ]);
+    const surface = h.chunks.find(
+      (chunk): chunk is Extract<StreamChunk, { type: "surface" }> => chunk.type === "surface",
+    );
+    expect(surface?.operations[0]).toMatchObject({
+      version: "1.0",
+      createSurface: { surfaceId: "main" },
+    });
+    expect(surface?.operations[0]).toHaveProperty("createSurface.components");
+    expect(surface?.operations[0]).toHaveProperty("createSurface.dataModel");
+  });
+
   test("surface несёт createSurface один раз за сессию", async () => {
     const h = await collect([
       [
@@ -306,7 +339,7 @@ describe("read turn", () => {
       { status: 503, data: { message: "unavailable" } },
     );
     expect(h.ctx.session.datasets.size).toBe(0);
-    expect(h.chunks.some((chunk) => chunk.type === "data-surface")).toBe(false);
+    expect(h.chunks.some((chunk) => chunk.type === "surface")).toBe(false);
     const metric = JSON.parse(h.metrics[0] ?? "{}") as Record<string, unknown>;
     expect(metric["renderMode"]).toBe("text");
     expect(metric["fallback"]).toBe(false);
@@ -350,7 +383,7 @@ describe("read turn", () => {
       chunks.push(chunk);
     }
     expect(calls).toEqual([]);
-    expect(chunks.some((chunk) => chunk.type === "data-surface")).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === "surface")).toBe(false);
     // The write is composed and stored, never sent: the old refusal is gone, the
     // guarantee it encoded (no HTTP without confirmation) is not.
     expect(session.proposals.size).toBe(1);
@@ -738,7 +771,7 @@ describe("provider failure", () => {
     const notice = chunks.find((chunk): chunk is Extract<StreamChunk, { type: "data-notice" }> => chunk.type === "data-notice");
     expect(notice).toBeDefined();
     expect(notice!.data.message).toContain("gateway unreachable");
-    expect(chunks.some((chunk) => chunk.type === "data-surface")).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === "surface")).toBe(false);
 
     expect(metrics).toHaveLength(1);
     const metric = JSON.parse(metrics[0]!) as Record<string, unknown>;
