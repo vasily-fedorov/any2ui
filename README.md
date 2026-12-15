@@ -1,20 +1,64 @@
 # A2UI Server
 
-A2UI v1.0 server (`packages/a2ui-server`) over OpenAPI targets. The repository contains no web client.
+A2UI v1.0 сервер (`packages/a2ui-server`) над OpenAPI-целями: LLM-оркестратор
+превращает OpenAPI-операции и бизнес-регламенты в декларативные A2UI-поверхности
+и исполняет подтверждённые записи. Проект содержит только серверную часть.
 
-## Transports
+## Транспорты
 
-- **AG-UI (standard A2UI binding):** `POST /awp` (alias `POST /ag-ui`) accepts `RunAgentInput` and streams
-  `RUN_STARTED` → `TEXT_MESSAGE_START/CONTENT/END` and/or `ACTIVITY_SNAPSHOT{activityType:"a2ui-surface",
-  content:{a2ui_operations:[...]}}` → `RUN_FINISHED`. Failures after the stream opens are `RUN_ERROR`;
-  `CUSTOM` is never emitted. Capabilities arrive in `forwardedProps.a2uiRendererCapabilities` (or legacy
-  `a2uiClientCapabilities`); without a `1.0` entry the run answers text without A2UI. Actions arrive in
-  `forwardedProps.a2uiAction.userAction` (flat legacy form accepted); a context `proposalId` executes the
-  stored proposal. The wire catalog is the official basic v1.0 catalog.
-- **Internal legacy transport:** `POST /api/chat` and `POST /api/action` (AI SDK UIMessageStream with
-  `data-surface`), plus `POST /api/execute`, `/api/session*`, `/api/health`. Kept for internal use only.
+- **Стандартный AG-UI / A2UI v1.0:** `POST /awp` (алиас `POST /ag-ui`). Принимает
+  `RunAgentInput`, проверяет его до открытия потока и отдаёт SSE:
+  `RUN_STARTED` → текстовые группы и/или
+  `ACTIVITY_SNAPSHOT{activityType:"a2ui-surface", content:{a2ui_operations:[...]}}`
+  → `RUN_FINISHED`. Ошибки после открытия потока — только `RUN_ERROR`, событие
+  `CUSTOM` не отправляется. Возможности клиента приходят в
+  `forwardedProps.a2uiRendererCapabilities` (или legacy `a2uiClientCapabilities`);
+  без записи `"1.0"` сервер отвечает текстом без A2UI. Действия приходят в
+  `forwardedProps.a2uiAction.userAction` (плоская legacy-форма принимается);
+  `context.proposalId` исполняет сохранённое предложение записи. Проводной каталог —
+  официальный basic catalog v1.0.
+- **Внутренний legacy-транспорт:** `POST /api/chat` и `POST /api/action`
+  (AI SDK UIMessageStream с `data-surface`), `POST /api/execute`,
+  `POST /api/execute/:proposalId/undo`, `GET /api/session`,
+  `POST /api/session/config`, `GET /api/health`.
 
-## Not implemented from `tz.md`
+## Пакеты
 
-`SetupWorkspaceWidget`, `/api/stream`, `/api/proactive` and `shared-protocol/widget-schemas.ts` were not
-implemented; the session config route is `POST /api/session/config` and the chat entry points are listed above.
+| Пакет | Назначение |
+| --- | --- |
+| `packages/a2ui-server` | Оркестратор, HTTP-транспорты, каталог и валидация A2UI, write-flow |
+| `packages/shared-protocol` | Общие типы и Zod-схемы сессии, потока и профиля |
+| `packages/mock-orders` | Встроенный мок API заказов и возвратов для локальной приёмки |
+| `packages/api-profiler` | Профилирование OpenAPI-спецификаций в `profiles/*.json` |
+
+## Быстрый старт
+
+```bash
+bun install
+cp .env.example .env          # заполнить OPENAI_API_KEY и при необходимости LLM_BASE_URL
+bash scripts/orders-up.sh     # мок заказов на 127.0.0.1:8090
+A2UI_CONFIG=orders PORT=4096 bun run dev:server
+```
+
+Проверка живости: `curl http://127.0.0.1:4096/api/health`. Если порт `8090` занят,
+задайте `ORDERS_PORT` и `baseUrl` в `config/orders.yaml` (или `CONFIG_DIR` с временной
+конфигурацией). Для цели `petstore` используйте `A2UI_CONFIG=petstore` и
+`bash scripts/petstore-up.sh`.
+
+## Проверки
+
+```bash
+bun test
+bun run typecheck
+```
+
+Контракт AG-UI/A2UI дополнительно проверяется эталонными харнессами против
+`http://localhost:4096/awp`: `node ~/workspace/a2ui-refcheck/check.mjs ...` и
+`hermes-a2ui check --url ...`.
+
+## Документация
+
+- [`docs/architecture.md`](docs/architecture.md) — архитектура, потоки запросов, конфигурация и границы проекта.
+- [`AGENTS.md`](AGENTS.md) — правила работы в репозитории и команды.
+- [`docs/superpowers/specs/2026-12-14-agui-a2ui-server-design.md`](docs/superpowers/specs/2026-12-14-agui-a2ui-server-design.md) — дизайн перехода на стандартный AG-UI/A2UI v1.0 транспорт.
+- `docs/notes/` — исторические заметки прогонов и профилирования.
