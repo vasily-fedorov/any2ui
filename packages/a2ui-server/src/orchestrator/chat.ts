@@ -132,6 +132,8 @@ export interface TurnContext {
   now?: Clock;
   /** Metric sink; defaults to `var/metrics.jsonl`. */
   metricSink?: (line: string) => void;
+  /** Set false to disable A2UI surfaces for this turn (plain-text mode). */
+  surfaces?: boolean;
 }
 
 export interface SurfaceChunk {
@@ -295,16 +297,15 @@ function renderToolSpec(): LlmToolSpec {
   };
 }
 
-/** The tool list the model sees: business tools plus the render tool. */
-function llmToolsFor(entries: readonly ToolDefinition[], renderTool: LlmToolSpec): LlmToolSpec[] {
-  return [
-    ...entries.map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      parametersJsonSchema: tool.parametersJsonSchema,
-    })),
-    renderTool,
-  ];
+/** The tool list the model sees: business tools plus the render tool when enabled. */
+function llmToolsFor(entries: readonly ToolDefinition[], renderTool: LlmToolSpec | null): LlmToolSpec[] {
+  const tools: LlmToolSpec[] = entries.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parametersJsonSchema: tool.parametersJsonSchema,
+  }));
+  if (renderTool !== null) tools.push(renderTool);
+  return tools;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -507,6 +508,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   const now = ctx.now ?? (() => Date.now());
   const doTargetRequest = ctx.targetRequest ?? defaultTargetRequest;
   const startedAt = now();
+  const surfacesEnabled = ctx.surfaces !== false;
 
   // A target with one compiled process has an unambiguous goal, and the rail is
   // supposed to show its steps before the user clicks anything (spec §13.2
@@ -523,16 +525,16 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   const prompt = buildPrompt({
     catalogSummary: catalogSummaryForPrompt(),
     tools: entries,
-    additionalTools: [renderTool],
+    additionalTools: surfacesEnabled ? [renderTool] : [],
     groupMap: groupMapFromProfile(ctx.profile),
     processes: ctx.processes,
     goal: ctx.session.activeGoal,
-    facts: "",
+    facts: surfacesEnabled ? "" : "A2UI is disabled for this run: answer in plain text and do not call render_layout.",
     digests: sessionDigests(ctx.session),
     hint: null,
   });
 
-  const llmTools = llmToolsFor(entries, renderTool);
+  const llmTools = llmToolsFor(entries, surfacesEnabled ? renderTool : null);
   const messages = baseMessages(prompt.turn, ctx.messages);
 
   const toolCalls: string[] = [];
@@ -568,6 +570,9 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   };
 
   const callTool = async (call: LlmToolCallOut): Promise<CallOutcome> => {
+    if (call.name === RENDER_LAYOUT_TOOL && !surfacesEnabled) {
+      return { content: "render_layout is not available for this run" };
+    }
     if (call.name === RENDER_LAYOUT_TOOL) {
       const parsed = componentsFromArgs(call.args);
       if (!parsed.ok) {
@@ -748,7 +753,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
     if (layout !== null || stopTurn || !continueTurn) break;
   }
 
-  if (layout === null && readHappened && lastReadKey !== null) {
+  if (surfacesEnabled && layout === null && readHappened && lastReadKey !== null) {
     // The key of the last successful read *in this turn*, not the last Map entry:
     // `putResult` refreshes an existing key in place, so re-reading the first
     // dataset leaves it early in insertion order while a later one stays last.
@@ -763,7 +768,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
 
   let renderMode: RenderMode = "text";
   let fallback = false;
-  if (layout !== null) {
+  if (layout !== null && surfacesEnabled) {
     fallback = layoutExhausted;
     renderMode = fallback ? "fallback" : "layout";
     for (const chunk of [

@@ -92,6 +92,15 @@ export { chunkResponse, createChunkEmitter, streamResponse, toUiChunks } from ".
 export type { ServerChunk, ServerDataTypes, ServerUIMessage, StreamResponse } from "./http/stream";
 export { actionOf, actionToTurn, mountAction } from "./http/action";
 export type { ActionEnvelope } from "./http/action";
+export { mountAgui } from "./http/agui";
+export {
+  aguiMessageText,
+  aguiMessagesToTurn,
+  parseAguiAction,
+  parseRunAgentInput,
+} from "./agui/input";
+export type { AguiAction, AguiMessage, RunAgentInput } from "./agui/input";
+export { capabilitiesOf } from "./agui/capabilities";
 export { mountChat } from "./http/chat";
 export { mountSessionReads, payloadFrom, sessionPayload } from "./http/health";
 export type { SessionDatasetSummary, SessionPayload } from "./http/health";

@@ -184,7 +184,7 @@ export async function* openTurn(
   session: SessionState,
   bundle: TargetBundle,
   messages: { role: "user" | "assistant"; text: string }[],
-  options: { health?: boolean } = {},
+  options: { health?: boolean; surfaces?: boolean } = {},
 ): AsyncGenerator<StreamChunk, void, void> {
   const model = bundle.config.models.render;
   if (options.health === true) {
@@ -202,6 +202,7 @@ export async function* openTurn(
     ...(env.deps.fetchImpl === undefined ? {} : { fetchImpl: env.deps.fetchImpl }),
     ...(env.deps.metricSink === undefined ? {} : { metricSink: env.deps.metricSink }),
     now: env.now,
+    surfaces: options.surfaces !== false,
   });
 }
 

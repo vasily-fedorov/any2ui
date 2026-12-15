@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { join } from "node:path";
 import { listTargets, loadConfig, workspaceRoot } from "./config";
 import { mountAction } from "./http/action";
+import { mountAgui } from "./http/agui";
 import { mountChat } from "./http/chat";
 import { mountExecute } from "./http/execute";
 import { createHttpEnv, jsonError } from "./http/context";
@@ -91,7 +92,15 @@ export function createServer(deps: ServerDeps): Hono {
     "/api/*",
     cors({ origin: "http://localhost:3000", allowMethods: ["GET", "POST", "OPTIONS"] }),
   );
+  const aguiCors = cors({
+    origin: (origin) => (origin.startsWith("chrome-extension://") ? origin : "*"),
+    allowMethods: ["POST", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization"],
+  });
+  app.use("/awp", aguiCors);
+  app.use("/ag-ui", aguiCors);
 
+  mountAgui(app, env);
   mountChat(app, env);
   mountAction(app, env);
   mountExecute(app, env);
