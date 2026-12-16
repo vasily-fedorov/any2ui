@@ -236,8 +236,22 @@ export async function executeProposal(input: ExecuteInput): Promise<ExecuteResul
     }
   }
 
+  // An optional form control left untouched yields "" (or null). Sending it
+  // would hand the API a value the human never entered — a live turn failed
+  // with `status: must be equal to one of the allowed values` because the
+  // unselected choice picker contributed "". Drop such values for fields the
+  // schema does not require; a required field keeps its empty value so the
+  // validation error names it.
+  const requiredNames = new Set<string>();
+  const bodySchemaRaw: unknown = op.bodySchema;
+  if (isRecord(bodySchemaRaw) && Array.isArray(bodySchemaRaw["required"])) {
+    for (const name of bodySchemaRaw["required"] as unknown[]) {
+      if (typeof name === "string") requiredNames.add(name);
+    }
+  }
   const filled: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(values)) {
+    if ((value === "" || value === null) && !requiredNames.has(name)) continue;
     filled[name] = coerceFormValue(schemaProperties[name], value);
   }
   const body = { ...(isRecord(proposal.body) ? deepCopy(proposal.body) : {}), ...filled };

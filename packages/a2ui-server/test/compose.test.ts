@@ -72,7 +72,27 @@ const CREATE_REFUND = op({
   },
 });
 
-const OPERATIONS = [LIST_ORDERS, GET_ORDER, UPDATE_ORDER, CREATE_REFUND];
+const CREATE_PET = op({
+  id: "AddPet",
+  method: "POST",
+  path: "/pet",
+  effect: "create",
+  bodySchema: {
+    required: ["name", "photoUrls"],
+    properties: {
+      name: { type: "string" },
+      photoUrls: { type: "array", items: { type: "string" } },
+      status: { type: "string", enum: ["available", "pending", "sold"] },
+      category: {
+        type: "object",
+        properties: { id: { type: "integer" }, name: { type: "string" } },
+      },
+      tags: { type: "array", items: { type: "object" } },
+    },
+  },
+});
+
+const OPERATIONS = [LIST_ORDERS, GET_ORDER, UPDATE_ORDER, CREATE_REFUND, CREATE_PET];
 
 const NOW = 1_700_000_000_000;
 
@@ -92,6 +112,49 @@ const ORDER = {
 function session() {
   return createSessionStore().getOrCreate("s1", "orders");
 }
+
+describe("composeProposal: userFields shape", () => {
+  test("scalar, enum and array-of-scalars fields are accepted", () => {
+    const result = composeProposal({
+      session: session(),
+      op: CREATE_PET,
+      args: { userFields: ["name", "photoUrls", "status"] },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.missingFields.map((field) => field.name)).toEqual(["name", "photoUrls"]);
+  });
+
+  test("an object field is left out of the form and reported", () => {
+    const result = composeProposal({
+      session: session(),
+      op: CREATE_PET,
+      args: { userFields: ["name", "photoUrls", "category"] },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.userFields).toEqual(["name", "photoUrls"]);
+    expect(result.ignoredUserFields).toEqual([{ name: "category", reason: "an object" }]);
+  });
+
+  test("an array of objects is left out too", () => {
+    const result = composeProposal({
+      session: session(),
+      op: CREATE_PET,
+      args: { userFields: ["name", "photoUrls", "tags"] },
+      operations: OPERATIONS,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.userFields).toEqual(["name", "photoUrls"]);
+    expect(result.ignoredUserFields).toEqual([{ name: "tags", reason: "an array of objects" }]);
+  });
+});
 
 describe("composeProposal: dataset composition", () => {
   test("currency and customer_id come from the entity, reason from overrides, amount is missing", () => {

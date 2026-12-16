@@ -640,7 +640,14 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
         id: composed.proposal.id,
         fields: composed.missingFields.map((field) => field.name),
       });
-      return { content: describeProposal(composed.proposal, composed.missingFields) };
+      const notes = composed.ignoredUserFields.map(
+        (field) =>
+          `note: "${field.name}" is ${field.reason}, so it was left out of userFields — ` +
+          "a form cannot fill it; pass it in `overrides` (e.g. from a dataset) or omit it",
+      );
+      return {
+        content: [describeProposal(composed.proposal, composed.missingFields), ...notes].join("\n"),
+      };
     }
 
     const parsed = readArgs(call.args);

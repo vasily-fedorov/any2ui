@@ -350,6 +350,43 @@ describe("executeProposal: FormCard values match the schema", () => {
     ]);
   });
 
+  test("an untouched optional control (empty string) is not sent to the API", async () => {
+    const s = session();
+    const proposal = petProposal(s);
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ id: 43 }, 200));
+    const result = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: { name: "Rex", photoUrls: "https://a.test/1.jpg", status: "" },
+      cfg: CFG,
+      operations: [CREATE_PET],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      name: "Rex",
+      photoUrls: ["https://a.test/1.jpg"],
+    });
+  });
+
+  test("a required field left empty is still sent so validation can name it", async () => {
+    const s = session();
+    const proposal = petProposal(s);
+    const { fetch, calls } = fakeFetch(() => jsonResponse({ id: 44 }, 200));
+    const result = await executeProposal({
+      session: s,
+      proposalId: proposal.id,
+      values: { name: "", photoUrls: "https://a.test/1.jpg" },
+      cfg: CFG,
+      operations: [CREATE_PET],
+      fetchImpl: fetch,
+      now: () => NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(String(calls[0]?.init.body))["name"]).toBe("");
+  });
+
   test("a numeric field sent as text is sent as a number", async () => {
     const s = session();
     const proposal = refundProposal(s, ["amount"]);

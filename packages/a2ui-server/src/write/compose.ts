@@ -37,7 +37,13 @@ export interface ComposeInput {
 }
 
 export type ComposeResult =
-  | { ok: true; proposal: Proposal; missingFields: FormField[] }
+  | {
+      ok: true;
+      proposal: Proposal;
+      missingFields: FormField[];
+      /** Declared userFields a form control cannot fill (object / array of objects). */
+      ignoredUserFields: { name: string; reason: string }[];
+    }
   | { ok: false; error: string };
 
 /** How long a proposal may wait for confirmation. */
@@ -215,6 +221,43 @@ function formFieldFor(name: string, schema: unknown): FormField {
     return { name, label: name, type: "number", required: true };
   }
   return { name, label: name, type: "text", required: true };
+}
+
+/**
+ * Whether a body property's schema can be produced by a form control.
+ *
+ * The form has text, number, checkbox and choice controls: they yield scalars
+ * (or comma-separated text for an array of scalars).  An object or an array of
+ * objects cannot be typed there — a live turn let "category" (Category) and
+ * "tags" (Tag[]) into userFields, the human typed "Cats", and the API rejected
+ * the body with "must be object".  Such properties belong in `overrides`
+ * (e.g. taken from a dataset) or are left out of the form.
+ */
+function formFillableSchema(schema: unknown): { ok: true } | { ok: false; reason: string } {
+  if (!isRecord(schema)) return { ok: true };
+  if (Array.isArray(schema["enum"])) return { ok: true };
+  const type = schema["type"];
+  if (type === "string" || type === "number" || type === "integer" || type === "boolean") {
+    return { ok: true };
+  }
+  if (type === "object") return { ok: false, reason: "an object" };
+  if (type === "array") {
+    const items = schema["items"];
+    if (isRecord(items)) {
+      const itemType = items["type"];
+      if (
+        itemType === "string" ||
+        itemType === "number" ||
+        itemType === "integer" ||
+        itemType === "boolean" ||
+        Array.isArray(items["enum"])
+      ) {
+        return { ok: true };
+      }
+    }
+    return { ok: false, reason: "an array of objects" };
+  }
+  return { ok: true };
 }
 
 /** `<field>: <message>` for each ajv error, in the order ajv produced them. */
@@ -561,6 +604,8 @@ export function composeProposal(input: ComposeInput): ComposeResult {
   }
 
   const declaredUserFields = args.userFields ?? [];
+  const fillableUserFields: string[] = [];
+  const ignoredUserFields: { name: string; reason: string }[] = [];
   for (const name of declaredUserFields) {
     if (!bodyProperties.has(name)) {
       return {
@@ -570,6 +615,17 @@ export function composeProposal(input: ComposeInput): ComposeResult {
           `body properties: ${names([...bodyProperties].sort())}`,
       };
     }
+    const propertySchema = isRecord(op.bodySchema?.properties)
+      ? (op.bodySchema.properties as Record<string, unknown>)[name]
+      : undefined;
+    const shape = formFillableSchema(propertySchema);
+    if (!shape.ok) {
+      // A form control cannot type an object: keep the field out of the form
+      // instead of breaking the turn; the caller tells the model why.
+      ignoredUserFields.push({ name, reason: shape.reason });
+      continue;
+    }
+    fillableUserFields.push(name);
   }
 
   const resolved = resolveRefs(session, op, from, operations);
@@ -607,7 +663,7 @@ export function composeProposal(input: ComposeInput): ComposeResult {
     missingFields.push(formFieldFor(name, op.bodySchema?.properties?.[name]));
     userFields.push(name);
   }
-  for (const name of declaredUserFields) {
+  for (const name of fillableUserFields) {
     if (body[name] === undefined && !userFields.includes(name)) userFields.push(name);
   }
 
@@ -699,5 +755,5 @@ export function composeProposal(input: ComposeInput): ComposeResult {
     ...(preImage === undefined ? {} : { preImage: deepCopy(preImage) }),
   };
 
-  return { ok: true, proposal, missingFields };
+  return { ok: true, proposal, missingFields, ignoredUserFields };
 }
