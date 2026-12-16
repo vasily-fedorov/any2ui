@@ -29,6 +29,43 @@ function executionText(result: ExecuteResult): string {
   return `The write failed (${result.kind}): ${result.message}`;
 }
 
+/** How many dialog turns the session keeps for a client that sends only the new message. */
+const HISTORY_TURNS_LIMIT = 12;
+
+/**
+ * Text of the surfaces rendered in a turn, for the session history.
+ *
+ * A surface-only answer carries no TEXT_MESSAGE, so the next turn would see
+ * an assistant message with nothing in it.  The literal Text components are
+ * the answer the human read; bindings ({"@path": ...}) resolve per dataset and
+ * are skipped, the dataset refs are already in the prompt.
+ */
+function surfaceText(operations: readonly unknown[]): string {
+  const parts: string[] = [];
+  for (const op of operations) {
+    if (typeof op !== "object" || op === null) continue;
+    const record = op as Record<string, unknown>;
+    const surface = (record["createSurface"] ?? record["updateComponents"]) as
+      | Record<string, unknown>
+      | undefined;
+    const components = surface?.["components"];
+    if (!Array.isArray(components)) continue;
+    for (const component of components) {
+      if (typeof component !== "object" || component === null) continue;
+      const props = component as Record<string, unknown>;
+      if (props["component"] !== "Text") continue;
+      const text = props["text"];
+      if (typeof text === "string" && text.trim().length > 0) parts.push(text);
+    }
+  }
+  return parts.join("\n");
+}
+
+/** Keep the last HISTORY_TURNS_LIMIT messages of the dialog, oldest first. */
+function trimHistory(history: { role: "user" | "assistant"; text: string }[]): void {
+  while (history.length > HISTORY_TURNS_LIMIT) history.shift();
+}
+
 function aguiHandler(env: HttpEnv) {
   return async (c: Context) => {
     const raw = await readJson(c);
@@ -100,6 +137,15 @@ function aguiHandler(env: HttpEnv) {
       turnMessages = [...turnMessages, { role: "user", text }];
     }
 
+    // AG-UI carries the dialog in `messages`: a client that sends the thread
+    // back is trusted as is; one that sends only the new message gets the
+    // turns the session remembers.
+    const clientCarriesHistory = turnMessages.some((message) => message.role === "assistant");
+    const newUserText = [...turnMessages].reverse().find((message) => message.role === "user")?.text ?? "";
+    const messagesForTurn = clientCarriesHistory
+      ? turnMessages
+      : [...session.history, ...turnMessages];
+
     const threadId = input.threadId;
     const runId = input.runId;
     return streamSSE(c, async (stream) => {
@@ -116,10 +162,12 @@ function aguiHandler(env: HttpEnv) {
       };
       await send({ type: "RUN_STARTED", threadId, runId });
       let failed = false;
+      const answerText: string[] = [];
       try {
-        for await (const chunk of openTurn(env, session, bundle, turnMessages, { surfaces })) {
+        for await (const chunk of openTurn(env, session, bundle, messagesForTurn, { surfaces })) {
           if (chunk.type === "text") {
             if (chunk.text.length === 0) continue;
+            answerText.push(chunk.text);
             if (!textOpen) {
               textOpen = true;
               messageId = `text-${textSeq}`;
@@ -129,6 +177,8 @@ function aguiHandler(env: HttpEnv) {
             await send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: chunk.text });
           } else if (chunk.type === "surface") {
             await closeText();
+            const text = surfaceText(chunk.operations);
+            if (text.length > 0) answerText.push(text);
             await send({
               type: "ACTIVITY_SNAPSHOT",
               messageId: `a2ui-surface-${chunk.id}`,
@@ -154,6 +204,11 @@ function aguiHandler(env: HttpEnv) {
       }
       if (failed) return;
       await closeText();
+      if (newUserText.length > 0) {
+        session.history.push({ role: "user", text: newUserText });
+        session.history.push({ role: "assistant", text: answerText.join("\n") });
+        trimHistory(session.history);
+      }
       await send({ type: "RUN_FINISHED", threadId, runId });
     });
   };
