@@ -1072,7 +1072,9 @@ describe("write cards must cite a composed proposal", () => {
           id: "submit",
           component: "Button",
           child: "submitLabel",
-          action: { event: { name: "confirm", context: { proposalId } } },
+          action: {
+            event: { name: "confirm", context: { proposalId, name: { "@path": "/form/name" } } },
+          },
         },
         { id: "submitLabel", component: "Text", text: "Submit" },
       ],

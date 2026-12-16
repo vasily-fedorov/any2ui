@@ -19,7 +19,7 @@ import { activeProcessSteps, adoptDefaultGoal, buildGoalPills, markProgress } fr
 import { buildPrompt, groupMapFromProfile, renderTurnBlock } from "../prompt/blocks";
 import { stableStringify } from "../prompt/serialize";
 import { CATALOG_ID, catalogSummaryForPrompt } from "../render/catalog";
-import { fallbackTableLayout, validateLayout } from "../render/layout";
+import { fallbackTableLayout, validateLayout, type PendingProposalForm } from "../render/layout";
 import { renderLayoutDescription } from "../render/reference";
 import type { FetchLike } from "../runtime";
 import { targetRequest as defaultTargetRequest } from "../target/client";
@@ -546,6 +546,8 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
   let layoutExhausted = false;
   let readHappened = false;
   let lastReadKey: string | null = null;
+  /** Proposals composed in this turn, with the fields the user still has to fill. */
+  const turnForms: PendingProposalForm[] = [];
   /** Set when the provider itself failed; the turn then ends with a notice. */
   let providerError: string | null = null;
 
@@ -583,6 +585,7 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       const validation = validateLayout(parsed.value.components, {
         datasetKeys: [...ctx.session.datasets.keys()],
         proposalIds: [...ctx.session.proposals.keys()],
+        forms: turnForms,
       });
       if (validation.ok) return { content: "layout accepted", layout: parsed.value };
       if (layoutRetries < MAX_LAYOUT_RETRIES) {
@@ -633,6 +636,10 @@ export async function* runTurn(ctx: TurnContext): AsyncGenerator<StreamChunk, vo
       // a confirmed `/api/execute` may perform HTTP. Returning the id is how the
       // model learns the value it must put into `action.event.context.proposalId`.
       ctx.session.proposals.set(composed.proposal.id, composed.proposal);
+      turnForms.push({
+        id: composed.proposal.id,
+        fields: composed.missingFields.map((field) => field.name),
+      });
       return { content: describeProposal(composed.proposal, composed.missingFields) };
     }
 

@@ -443,6 +443,143 @@ function unknownProposalErrors(
   return lines;
 }
 
+/** Path a DynamicString/DataBinding component property reads, if any. */
+function bindingPath(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const at = value["@path"];
+  if (typeof at === "string") return at;
+  const plain = value["path"];
+  return typeof plain === "string" ? plain : undefined;
+}
+
+/** One Button's action context, whichever action shape the component uses. */
+function actionContextOf(component: A2uiComponent): Record<string, unknown> | undefined {
+  const action = component["action"];
+  if (!isRecord(action)) return undefined;
+  const event = action["event"];
+  if (isRecord(event) && isRecord(event["context"])) return event["context"];
+  if (isRecord(action["context"])) return action["context"];
+  return undefined;
+}
+
+/**
+ * A layout that answers a write proposal has to be a usable form.
+ *
+ * A live turn showed the model rendering the proposal's confirmation card
+ * without the submit Button (or without the fields that were missing): the
+ * layout passed the schema check, yet the user could neither fill the values
+ * nor send the action.  The orchestrator names the proposals composed in this
+ * turn, and a layout that cannot submit them is rejected with the exact
+ * missing part named, so the model gets its repair round.
+ */
+function proposalFormErrors(
+  components: readonly A2uiComponent[],
+  forms: readonly PendingProposalForm[] | undefined,
+): string[] {
+  if (forms === undefined || forms.length === 0) return [];
+  const textFieldPaths = new Set<string>();
+  const contexts: Record<string, unknown>[] = [];
+  for (const component of components) {
+    if (!isRecord(component)) continue;
+    if (component["component"] === "TextField") {
+      const path = bindingPath(component["value"]);
+      if (path !== undefined) textFieldPaths.add(path);
+    }
+    if (component["component"] === "Button") {
+      const context = actionContextOf(component);
+      if (context !== undefined) contexts.push(context);
+    }
+  }
+  const lines: string[] = [];
+  for (const form of forms) {
+    for (const field of form.fields) {
+      const path = `/form/${field}`;
+      if (textFieldPaths.has(path)) continue;
+      lines.push(
+        `the form for proposal "${form.id}" has no TextField bound to ${path}: add ` +
+          `{"id": "<id>", "component": "TextField", "label": "${field}", "value": {"@path": "${path}"}}`,
+      );
+    }
+    const submitting = contexts.filter((context) => context["proposalId"] === form.id);
+    if (submitting.length === 0) {
+      const bindings = form.fields
+        .map((field) => `, "${field}": {"@path": "/form/${field}"}`)
+        .join("");
+      lines.push(
+        `no Button submits proposal "${form.id}": add a Button whose action.event is ` +
+          `{"name": "confirm", "context": {"proposalId": "${form.id}"${bindings}}}`,
+      );
+    }
+  }
+  return lines;
+}
+
+/**
+ * TextFields bound to /form/* must be submittable through a real proposal.
+ *
+ * A live turn showed the model skipping the write tool: it rendered the
+ * fields with a Button whose action was `{"event": {"name": "submitForm",
+ * "context": {..., "name": {"@path": "/form/name"}}}}`.  The schema is happy
+ * (any action name is valid), yet nothing names a proposal, so the click can
+ * never execute anything.  The form is only submittable through the proposal
+ * the write tool returns; the layout is rejected so the repair round calls
+ * the write tool first and binds the values in the Button's context.
+ */
+function formSubmitErrors(
+  components: readonly A2uiComponent[],
+  proposalIds: readonly string[] | undefined,
+): string[] {
+  if (proposalIds === undefined) return [];
+  const known = new Set(proposalIds);
+  const fields = new Map<string, string>();
+  const contexts: Record<string, unknown>[] = [];
+  for (const component of components) {
+    if (!isRecord(component)) continue;
+    if (component["component"] === "TextField") {
+      const path = bindingPath(component["value"]);
+      if (path !== undefined && path.startsWith("/form/")) {
+        fields.set(path, path.slice("/form/".length));
+      }
+    }
+    if (component["component"] === "Button") {
+      const context = actionContextOf(component);
+      if (context !== undefined) contexts.push(context);
+    }
+  }
+  if (fields.size === 0) return [];
+  const submitting = contexts.filter(
+    (context) =>
+      typeof context["proposalId"] === "string" && known.has(context["proposalId"]),
+  );
+  if (submitting.length === 0) {
+    const named = contexts
+      .map((context) => context["proposalId"])
+      .filter((id): id is string => typeof id === "string");
+    const detail = named.length > 0 ? ` (proposal ids named: ${named.join(", ")})` : "";
+    const bindings = [...fields.entries()]
+      .map(([path, field]) => `"${field}": {"@path": "${path}"}`)
+      .join(", ");
+    return [
+      `the form fields are not submittable: no Button passes a real proposalId in ` +
+        `action.event.context${detail}; call the write tool first (it returns the proposalId) ` +
+        `and add a Button whose action.event is {"name": "confirm", "context": ` +
+        `{"proposalId": "<id>", ${bindings}}}`,
+    ];
+  }
+  const lines: string[] = [];
+  for (const context of submitting) {
+    const proposalId = context["proposalId"] as string;
+    for (const [path, field] of fields) {
+      if (bindingPath(context[field]) === path) continue;
+      lines.push(
+        `the Button submitting proposal "${proposalId}" does not pass "${field}": ` +
+          `add "${field}": {"@path": "${path}"} to its action.event.context`,
+      );
+    }
+  }
+  return lines;
+}
+
 /** Depth-first cycle walk; returns the offending id paths in visit order. */
 function findCycles(ids: readonly string[], edges: ReadonlyMap<string, string[]>): string[][] {
   const cycles: string[][] = [];
@@ -480,7 +617,7 @@ function describeValue(value: unknown): string {
   return typeof value;
 }
 
-/** Dataset keys resolvable in the session; `undefined` skips the dangling-ref check. */
+/** Proposal ids resolvable in the session; `undefined` skips the dangling-ref check. */
 export interface LayoutValidationOptions {
   datasetKeys?: readonly string[];
   /**
@@ -489,6 +626,18 @@ export interface LayoutValidationOptions {
    * a card cannot send the user to a proposal that does not exist.
    */
   proposalIds?: readonly string[];
+  /**
+   * Proposals composed in this turn whose missing fields the user has to fill:
+   * `id` names the proposal, `fields` the body fields it still lacks. A layout
+   * for such a proposal must carry a TextField per field and a Button that
+   * submits them, otherwise the user has nothing to fill or press.
+   */
+  forms?: readonly PendingProposalForm[];
+}
+
+export interface PendingProposalForm {
+  readonly id: string;
+  readonly fields: readonly string[];
 }
 
 /**
@@ -658,6 +807,12 @@ export function validateLayout(
 
   // 4 and 5. catalog membership + schema conformance (required included).
   errors.push(...schemaLines);
+
+  // 6. a form for a proposal composed in this turn must be submit-able, and
+  //    /form/* TextFields only submit through a real proposal id.
+  const componentList = members.map((member) => member.component as A2uiComponent);
+  errors.push(...proposalFormErrors(componentList, options.forms));
+  errors.push(...formSubmitErrors(componentList, options.proposalIds));
 
   return errors.length === 0 ? { ok: true } : { ok: false, errors };
 }

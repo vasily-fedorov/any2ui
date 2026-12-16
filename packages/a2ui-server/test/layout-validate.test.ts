@@ -753,6 +753,152 @@ describe("proposal ids in action.event.context", () => {
   });
 });
 
+describe("form fields submit only through a real proposal", () => {
+  function layout(context: Record<string, unknown>, background = false): A2uiComponent[] {
+    return [
+      { id: "root", component: "Column", children: ["f_name", "btn"] } as unknown as A2uiComponent,
+      {
+        id: "f_name",
+        component: "TextField",
+        label: "Имя",
+        value: { "@path": "/form/name" },
+      } as unknown as A2uiComponent,
+      {
+        id: "btn",
+        component: "Button",
+        child: "btn_label",
+        action: { event: { name: "confirm", context } },
+      } as unknown as A2uiComponent,
+      { id: "btn_label", component: "Text", text: "Создать" } as unknown as A2uiComponent,
+      ...(background
+        ? ([{ id: "bg", component: "Text", text: "Нет полей" }] as unknown as A2uiComponent[])
+        : []),
+    ];
+  }
+
+  test("a submitForm button without proposalId is rejected", () => {
+    const r = validateLayout(layout({ name: { "@path": "/form/name" } }, true), {
+      proposalIds: ["p-1"],
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    const text = r.errors.join("\n");
+    expect(text).toContain("the form fields are not submittable");
+    expect(text).toContain("call the write tool first");
+    expect(text).toContain('"name": {"@path": "/form/name"}');
+  });
+
+  test("a proposalId button that skips a field binding is rejected", () => {
+    const r = validateLayout(layout({ proposalId: "p-1" }), { proposalIds: ["p-1"] });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join("\n")).toContain(
+      'the Button submitting proposal "p-1" does not pass "name"',
+    );
+  });
+
+  test("a proposalId button with all field bindings passes", () => {
+    expect(
+      validateLayout(layout({ proposalId: "p-1", name: { "@path": "/form/name" } }), {
+        proposalIds: ["p-1"],
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  test("layouts without /form/ TextFields are unaffected", () => {
+    const table: A2uiComponent[] = [
+      { id: "root", component: "Column", children: ["t"] } as unknown as A2uiComponent,
+      { id: "t", component: "Text", text: "Список" } as unknown as A2uiComponent,
+    ];
+    expect(validateLayout(table, { proposalIds: [] })).toEqual({ ok: true });
+  });
+});
+
+describe("form for a proposal composed in this turn", () => {
+  function formLayout(
+    options: {
+      fields?: string[];
+      rendered?: string[];
+      button?: boolean;
+      contextFields?: string[];
+    } = {},
+  ): A2uiComponent[] {
+    const fields = options.fields ?? ["name", "photoUrls"];
+    const rendered = options.rendered ?? fields;
+    const hasButton = options.button ?? true;
+    const children = ["title", ...rendered.map((field) => `f_${field}`), ...(hasButton ? ["btn"] : [])];
+    const components: A2uiComponent[] = [
+      { id: "root", component: "Column", children } as unknown as A2uiComponent,
+      { id: "title", component: "Text", text: "Новый питомец" } as unknown as A2uiComponent,
+    ];
+    for (const field of rendered) {
+      components.push({
+        id: `f_${field}`,
+        component: "TextField",
+        label: field,
+        value: { "@path": `/form/${field}` },
+      } as unknown as A2uiComponent);
+    }
+    if (hasButton) {
+      const context: Record<string, unknown> = { proposalId: "p-1" };
+      for (const field of options.contextFields ?? fields) {
+        context[field] = { "@path": `/form/${field}` };
+      }
+      components.push({
+        id: "btn",
+        component: "Button",
+        child: "btn_label",
+        action: { event: { name: "confirm", context } },
+      } as unknown as A2uiComponent);
+      components.push({ id: "btn_label", component: "Text", text: "Создать" } as unknown as A2uiComponent);
+    }
+    return components;
+  }
+  const forms = [{ id: "p-1", fields: ["name", "photoUrls"] }];
+
+  test("a form with TextFields and a submitting Button passes", () => {
+    expect(validateLayout(formLayout(), { proposalIds: ["p-1"], forms })).toEqual({ ok: true });
+  });
+
+  test("a form without the submit Button is rejected with the exact fix", () => {
+    const r = validateLayout(formLayout({ button: false }), { proposalIds: ["p-1"], forms });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    const text = r.errors.join("\n");
+    expect(text).toContain('no Button submits proposal "p-1"');
+    expect(text).toContain('"name": {"@path": "/form/name"}');
+    expect(text).toContain('"photoUrls": {"@path": "/form/photoUrls"}');
+  });
+
+  test("a form missing a field TextField is rejected", () => {
+    const r = validateLayout(formLayout({ rendered: ["name"] }), {
+      proposalIds: ["p-1"],
+      forms,
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join("\n")).toContain(
+      'the form for proposal "p-1" has no TextField bound to /form/photoUrls',
+    );
+  });
+
+  test("a Button that does not pass a field value is rejected", () => {
+    const r = validateLayout(formLayout({ contextFields: ["name"] }), {
+      proposalIds: ["p-1"],
+      forms,
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error("expected failure");
+    expect(r.errors.join("\n")).toContain(
+      'the Button submitting proposal "p-1" does not pass "photoUrls"',
+    );
+  });
+
+  test("without forms the check is skipped", () => {
+    expect(validateLayout(formLayout({ button: false }))).toEqual({ ok: true });
+  });
+});
+
 test("a List template path under /datasets/ must name a session dataset", () => {
   const r = validateLayout(
     [

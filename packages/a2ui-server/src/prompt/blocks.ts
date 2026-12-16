@@ -124,7 +124,10 @@ function sectionBlocksA(catalogSummary: string): { heading: string; body: string
         "   compose the args from `from`, `overrides` and `userFields` — then render the returned",
         "   proposalId in a basic Button action (`action.event.context.proposalId`). Never invent a",
         "   proposalId and never render a write action before the write tool has returned one.",
-        "5. If no tool fits, say what is missing rather than guessing.",
+        "5. A form the user fills in is never plain prose: render a TextField for every missing",
+        "   field bound to /form/<field> and a Button that submits the proposal with those bindings",
+        "   in action.event.context; a reply without them leaves the user nothing to send.",
+        "6. If no tool fits, say what is missing rather than guessing.",
       ].join("\n"),
       "### CATALOG",
       catalogSummary.trim().length > 0
