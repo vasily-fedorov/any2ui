@@ -111,10 +111,6 @@ methods `POST`/`OPTIONS`, headers `Content-Type`, `Authorization`. `/api/*` stay
 - The action becomes a turn through the existing `actionToTurn` (`confirm`, `select_row` updates
   `screenContext.selectedRef`, others pass the name through). Text messages from `RunAgentInput`
   are included as user history; an action run with `messages: []` is still a valid turn.
-  When the client sends no assistant messages (only the new user turn), the session prepends
-  its own `history` — the last turns of this `threadId`, recorded after each successful run as
-  the user text plus the model text and the literal `Text` components of the rendered surface —
-  so a thin client still gets a dialog instead of a fresh model context per message.
 - If `context` contains a string `proposalId`, the handler first calls `executeProposal` with
   values restricted to the proposal's `userFields` (other context keys are ignored). The outcome
   (success, 422 `fieldErrors`, 409, or other error) is appended to the synthetic user text for the

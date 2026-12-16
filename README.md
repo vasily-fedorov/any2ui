@@ -16,10 +16,7 @@ Any2UI — A2UI v1.0 сервер (`packages/a2ui-server`) над OpenAPI-цел
   без записи `"1.0"` сервер отвечает текстом без A2UI. Действия приходят в
   `forwardedProps.a2uiAction.userAction` (плоская legacy-форма принимается);
   `context.proposalId` исполняет сохранённое предложение записи. Проводной каталог —
-  официальный basic catalog v1.0. Диалог живёт по `threadId`: клиент может прислать
-  всю переписку в `messages`, но если он шлёт только новую реплику, сервер подставляет
-  последние ходы сессии (до 12 сообщений, текст ответа или текст отрисованной
-  поверхности).
+  официальный basic catalog v1.0.
 - **Внутренний legacy-транспорт:** `POST /api/chat` и `POST /api/action`
   (AI SDK UIMessageStream с `data-surface`), `POST /api/execute`,
   `POST /api/execute/:proposalId/undo`, `GET /api/session`,

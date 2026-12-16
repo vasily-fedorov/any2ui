@@ -54,19 +54,6 @@ export interface Proposal {
 /** Health of the connected target, shared by session state and stream parts. */
 export type HealthStatus = "ok" | "degraded" | "down" | "unknown";
 
-/**
- * One finished turn of the dialog, kept in the session.
- *
- * AG-UI carries the conversation in `RunAgentInput.messages`, so a client is
- * expected to send the whole thread back on every run.  A thin client sends
- * only the new message; the session remembers the last turns so that such a
- * client still gets a dialog instead of a fresh model context per message.
- */
-export interface SessionTurn {
-  role: "user" | "assistant";
-  text: string;
-}
-
 export interface SessionState {
   id: string;
   targetId: string;
@@ -82,8 +69,6 @@ export interface SessionState {
    * the session TTL bounds it exactly like `datasets`.
    */
   processProgress: Record<string, ProcessStepState[]>;
-  /** Last turns of the dialog, oldest first; bounded by the server. */
-  history: SessionTurn[];
 }
 
 /** A field the server cannot fill from datasets and asks the user for. */
@@ -111,6 +96,5 @@ export function createSession(targetId: string): SessionState {
     health: { status: "unknown", checkedAt: new Date().toISOString() },
     turns: 0,
     processProgress: {},
-    history: [],
   };
 }
