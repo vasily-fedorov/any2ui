@@ -139,6 +139,7 @@ export function componentReference(): string {
 export function renderLayoutDescription(): string {
   return [
     "Render the answer as A2UI components. Call this once per turn, after any data tool.",
+    "Prefer structured widgets (List/Row/Column/Card) over one long Text: put enumerations in `dataModel` and bind them with a List template path.",
     'Every component is a flat object: {"id","component",...props}. Exactly one has id "root".',
     'Bind dataset rows as {"@path": "/datasets/<dataset ref>/rows"}; never inline row payload.',
     "Component reference:",
